@@ -278,6 +278,26 @@ function tripRef(uid: string, tripId: string) {
  *
  * @throws Error with a UI-safe message (validation / permission / network).
  */
+const FIRESTORE_TIMEOUT_MS = 3500;
+
+function withTimeout<T>(promise: Promise<T>, ms = FIRESTORE_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(Object.assign(new Error("Firestore request timed out."), { code: "unavailable" }));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export async function createTrip(uid: string, input: TripInput): Promise<TripRecord> {
   try {
     const data = parseOrThrow(tripInputSchema, input);
@@ -286,22 +306,23 @@ export async function createTrip(uid: string, input: TripInput): Promise<TripRec
 
     const durationDays = computeDurationDays(data.startDate, data.endDate);
     const offlineReady = data.offlineStatus === "downloaded";
+    const now = new Date().toISOString();
+
+    const record: TripRecord = {
+      id: ref.id,
+      ...data,
+      country,
+      heroImage: data.heroImage ?? null,
+      durationDays,
+      offlineReady,
+      placesCount: 0,
+      version: 1,
+      createdAt: now,
+      updatedAt: now,
+    };
 
     if (isOfflineForData()) {
-      const now = new Date().toISOString();
-      const local: TripRecord = {
-        id: ref.id,
-        ...data,
-        country,
-        heroImage: data.heroImage ?? null,
-        durationDays,
-        offlineReady,
-        placesCount: 0,
-        version: 1,
-        createdAt: now,
-        updatedAt: now,
-      };
-      return queueTripCreate(uid, ref.id, local);
+      return queueTripCreate(uid, ref.id, record);
     }
 
     const stored = {
@@ -315,20 +336,15 @@ export async function createTrip(uid: string, input: TripInput): Promise<TripRec
       updatedAt: serverTimestamp(),
     };
 
-    await setDoc(ref, stored);
+    try {
+      await withTimeout(setDoc(ref, stored));
+    } catch (writeErr) {
+      if (isTransientFirestoreError(writeErr)) {
+        return queueTripCreate(uid, ref.id, record);
+      }
+      throw writeErr;
+    }
 
-    const record: TripRecord = {
-      id: ref.id,
-      ...data,
-      country,
-      heroImage: data.heroImage ?? null,
-      durationDays,
-      offlineReady,
-      placesCount: 0,
-      version: 1,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    };
     // Mirror for future offline reads (best effort — never fails the write).
     void mirrorTrip(record).catch((error) =>
       console.warn("[TrailMind] trip mirror failed:", error)
@@ -369,10 +385,12 @@ export async function listTrips(
     constraints.push(orderBy("startDate", "desc"));
     const base: Query<DocumentData> = query(tripsRef(uid), ...constraints);
 
-    const page = await fetchQueryPage<{ id: string } & Record<string, unknown>>(
-      base,
-      pageSize,
-      cursor
+    const page = await withTimeout(
+      fetchQueryPage<{ id: string } & Record<string, unknown>>(
+        base,
+        pageSize,
+        cursor
+      )
     );
 
     const items = page.items
@@ -406,7 +424,7 @@ export async function listTrips(
 export async function getTrip(uid: string, tripId: string): Promise<TripRecord | null> {
   if (isOfflineForData()) return readCachedTrip(tripId);
   try {
-    const snapshot = await getDoc(tripRef(uid, tripId));
+    const snapshot = await withTimeout(getDoc(tripRef(uid, tripId)));
     if (!snapshot.exists()) return null;
     const trip = mapTripDoc({ id: snapshot.id, ...snapshot.data() });
     if (trip) {
