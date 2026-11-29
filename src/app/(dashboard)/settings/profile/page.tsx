@@ -24,8 +24,6 @@ import {
   Flame,
   FileCheck,
 } from "lucide-react";
-import { currentUser } from "@/data/user";
-import { emergencyContactsList } from "@/data/emergency-contacts";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import {
@@ -33,6 +31,10 @@ import {
   updateUserProfile,
   type UserProfile,
 } from "@/services/profile";
+import {
+  listEmergencyContacts,
+  type EmergencyContactRecord,
+} from "@/services/emergency-contacts";
 
 export default function ProfileSettingsPage() {
   const { user } = useAuth();
@@ -44,6 +46,17 @@ export default function ProfileSettingsPage() {
     return fetchUserProfile(uid);
   });
 
+  const contactsKey = uid ? `profile-contacts:${uid}` : null;
+  const { data: dbContacts } = useAsyncResource<EmergencyContactRecord[]>(
+    contactsKey,
+    async () => {
+      if (!uid) return [];
+      return listEmergencyContacts(uid);
+    }
+  );
+  const contacts = dbContacts ?? [];
+  const displayName = dbProfile?.displayName || user?.displayName || user?.email || "Traveler";
+
   const [showQrModal, setShowQrModal] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [autoSosThreshold, setAutoSosThreshold] = useState("12h");
@@ -53,7 +66,7 @@ export default function ProfileSettingsPage() {
     setSaveSuccess(true);
     if (uid) {
       void updateUserProfile(uid, {
-        displayName: dbProfile?.displayName || user?.displayName || currentUser.name,
+        displayName,
       }).catch((err) => console.warn("[TrailMind] updateUserProfile failed:", err));
     }
     setTimeout(() => setSaveSuccess(false), 3000);
@@ -146,7 +159,7 @@ export default function ProfileSettingsPage() {
                     <div className="w-24 h-24 rounded-2xl overflow-hidden shadow-sm bg-surface-container relative">
                       <Image
                         src="/images/stitch/profile-kenji-takahashi.jpg"
-                        alt="Kenji Takahashi"
+                        alt={displayName}
                         fill
                         className="object-cover"
                       />
@@ -162,10 +175,10 @@ export default function ProfileSettingsPage() {
                         Full Legal Name
                       </label>
                       <div className="text-lg font-semibold text-on-surface">
-                        {currentUser.name}
+                        {displayName}
                       </div>
                       <div className="text-xs text-on-surface-variant">
-                        高橋 健司 • (He/Him)
+                        {user?.email || "Authenticated Traveler"}
                       </div>
                     </div>
 
@@ -226,7 +239,7 @@ export default function ProfileSettingsPage() {
                       Blood Group
                     </span>
                     <div className="text-xl font-extrabold text-primary font-mono">
-                      {currentUser.bloodType}
+                      Not configured
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
                       Universal receiver compatibility
@@ -238,7 +251,7 @@ export default function ProfileSettingsPage() {
                       <AlertTriangle className="w-3 h-3 text-rose-600" /> Critical Allergies
                     </span>
                     <div className="text-sm font-bold text-rose-800">
-                      {currentUser.allergies.join(", ")}
+                      None recorded
                     </div>
                     <p className="text-[11px] text-rose-700">
                       Anaphylaxis protocol / carry EpiPen
@@ -310,7 +323,12 @@ export default function ProfileSettingsPage() {
                 </div>
 
                 <div className="space-y-3">
-                  {emergencyContactsList.map((contact, idx) => (
+                  {contacts.length === 0 ? (
+                    <p className="text-xs text-on-surface-variant py-4 text-center">
+                      No emergency contacts added yet.
+                    </p>
+                  ) : (
+                    contacts.map((contact, idx) => (
                     <div
                       key={contact.id}
                       className="p-4 rounded-xl bg-surface-container-low hover:bg-surface-container transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-outline-variant/20"
@@ -344,7 +362,8 @@ export default function ProfileSettingsPage() {
                         </a>
                       </div>
                     </div>
-                  ))}
+                    ))
+                  )}
                 </div>
               </div>
             </div>

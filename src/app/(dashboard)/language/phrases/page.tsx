@@ -18,7 +18,7 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { samplePhrases, type PhraseItem } from "@/data/languages";
+import { type PhraseItem } from "@/data/languages";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import {
@@ -31,7 +31,7 @@ export default function SavedPhrasesAudioStudioPage() {
   const uid = user?.uid ?? null;
 
   const phrasesKey = uid ? `phrases:${uid}` : null;
-  const { data: dbPhrases } = useAsyncResource<SavedPhraseRecord[]>(
+  const { data: dbPhrases, loading } = useAsyncResource<SavedPhraseRecord[]>(
     phrasesKey,
     async () => {
       if (!uid) return [];
@@ -39,21 +39,18 @@ export default function SavedPhrasesAudioStudioPage() {
     }
   );
 
-  const phrases: PhraseItem[] =
-    dbPhrases && dbPhrases.length > 0
-      ? dbPhrases.map((p) => ({
-          id: p.id,
-          english: p.english,
-          japaneseKanji: p.japaneseKanji,
-          japaneseFurigana: p.japaneseFurigana || p.romaji,
-          romaji: p.romaji,
-          category: p.category,
-          contextNote: p.contextNote,
-          audioKey: p.audioKey,
-          isSavedForOfflineFlashcard: p.isSavedForOfflineFlashcard,
-          taxiCardLargePrint: p.category === "Transport & Taxi",
-        }))
-      : samplePhrases.filter((p) => p.isSavedForOfflineFlashcard);
+  const phrases: PhraseItem[] = (dbPhrases ?? []).map((p) => ({
+    id: p.id,
+    english: p.english,
+    japaneseKanji: p.japaneseKanji,
+    japaneseFurigana: p.japaneseFurigana || p.romaji,
+    romaji: p.romaji,
+    category: p.category,
+    contextNote: p.contextNote,
+    audioKey: p.audioKey,
+    isSavedForOfflineFlashcard: p.isSavedForOfflineFlashcard,
+    taxiCardLargePrint: p.category === "Transport & Taxi",
+  }));
 
   const [activeIdx, setActiveIdx] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -65,6 +62,33 @@ export default function SavedPhrasesAudioStudioPage() {
     setIsPlaying(true);
     setTimeout(() => setIsPlaying(false), 2000);
   };
+
+  if (loading) {
+    return (
+      <div className="w-full min-h-screen bg-surface flex items-center justify-center">
+        <p className="text-sm text-on-surface-variant">Loading saved phrases…</p>
+      </div>
+    );
+  }
+
+  if (!currentPhrase) {
+    return (
+      <div className="w-full min-h-screen bg-surface flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-border p-8 text-center max-w-md">
+          <p className="text-sm font-semibold text-primary">No saved phrases yet</p>
+          <p className="text-xs text-on-surface-variant mt-1">
+            Translate and save phrases in the Language Assistant to build your offline audio deck.
+          </p>
+          <Link
+            href="/language"
+            className="mt-4 inline-block px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold"
+          >
+            Open Language Assistant
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-surface">

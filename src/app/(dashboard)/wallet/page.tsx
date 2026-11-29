@@ -23,7 +23,7 @@ import {
   X,
 } from "lucide-react";
 
-import { travelDocumentsList, type TravelDocumentItem } from "@/data/travel-documents";
+import { type TravelDocumentItem } from "@/data/travel-documents";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import {
@@ -50,18 +50,15 @@ export default function WalletPage() {
     return res.items;
   });
 
-  const baseDocuments: TravelDocumentItem[] =
-    dbDocs && dbDocs.length > 0
-      ? dbDocs.map((d) => ({
-          ...d,
-          seatOrRoom: d.seatOrRoom ?? undefined,
-          departureTime: d.departureTime ?? undefined,
-          arrivalTime: d.arrivalTime ?? undefined,
-          departureStation: d.departureStation ?? undefined,
-          arrivalStation: d.arrivalStation ?? undefined,
-          image: d.image ?? undefined,
-        }))
-      : travelDocumentsList;
+  const baseDocuments: TravelDocumentItem[] = (dbDocs ?? []).map((d) => ({
+    ...d,
+    seatOrRoom: d.seatOrRoom ?? undefined,
+    departureTime: d.departureTime ?? undefined,
+    arrivalTime: d.arrivalTime ?? undefined,
+    departureStation: d.departureStation ?? undefined,
+    arrivalStation: d.arrivalStation ?? undefined,
+    image: d.image ?? undefined,
+  }));
 
   const documents = localDocs ?? baseDocuments;
 

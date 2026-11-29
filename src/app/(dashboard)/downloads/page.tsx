@@ -22,33 +22,86 @@ import {
   Zap,
 } from "lucide-react";
 
-import { offlineStorageStatus, offlinePacksList, type OfflinePackDetail } from "@/data/offline";
+import type { OfflinePackDetail } from "@/data/offline";
 import { useAuth } from "@/components/auth/auth-provider";
+import { useAsyncResource } from "@/hooks/use-async-resource";
 import { flushSyncQueue } from "@/lib/offline/sync-engine";
 import { formatBytes, getStorageEstimate } from "@/lib/offline/storage-manager";
+import { listTrips, type TripRecord } from "@/services/trips";
 
 export default function DownloadsPage() {
   const { user } = useAuth();
-  const [packs, setPacks] = useState<OfflinePackDetail[]>(offlinePacksList);
+  const uid = user?.uid ?? null;
+
+  const tripsKey = uid ? `downloads-trips:${uid}` : null;
+  const { data: dbTrips } = useAsyncResource<TripRecord[]>(tripsKey, async () => {
+    if (!uid) return [];
+    const page = await listTrips(uid, { pageSize: 50 });
+    return page.items;
+  });
+
+  const [localPacks, setLocalPacks] = useState<OfflinePackDetail[] | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncLabel, setSyncLabel] = useState("Sync All Trips Now");
-  const [realStorageText, setRealStorageText] = useState<string | null>(null);
+  const [storageMetrics, setStorageMetrics] = useState<{
+    usedLabel: string;
+    percent: number;
+    detail: string;
+  }>({
+    usedLabel: "0 B",
+    percent: 0,
+    detail: "Calculating browser storage quota…",
+  });
 
   useEffect(() => {
     let cancelled = false;
     getStorageEstimate().then((est) => {
       if (!cancelled && est) {
-        setRealStorageText(
-          est.quotaBytes !== null
-            ? `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} browser quota`
-            : `${formatBytes(est.usageBytes)} used`
-        );
+        const pct = est.quotaBytes
+          ? Math.min(100, Math.round((est.usageBytes / est.quotaBytes) * 100))
+          : 0;
+        setStorageMetrics({
+          usedLabel:
+            est.quotaBytes !== null
+              ? `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)}`
+              : formatBytes(est.usageBytes),
+          percent: pct,
+          detail:
+            est.quotaBytes !== null
+              ? `${pct}% Utilized • ${formatBytes(Math.max(0, est.quotaBytes - est.usageBytes))} Free`
+              : `${formatBytes(est.usageBytes)} used`,
+        });
       }
     });
     return () => {
       cancelled = true;
     };
   }, []);
+
+  const basePacks: OfflinePackDetail[] = (dbTrips ?? []).map((t) => ({
+    id: `pack-${t.id}`,
+    name: t.title,
+    region: t.region || t.destination,
+    category: "Topo Maps",
+    sizeMb: t.offlineSizeMb || 120,
+    status:
+      t.offlineStatus === "downloaded"
+        ? "ready"
+        : t.offlineStatus === "downloading"
+        ? "downloading"
+        : "not_downloaded",
+    version: `v${t.version}.0`,
+    lastUpdated: t.updatedAt.slice(0, 10),
+    checksum: "IndexedDB-Synced",
+    components: {
+      topoMaps: true,
+      aiWeights: true,
+      vectorDb: true,
+      audioPhrases: true,
+    },
+  }));
+
+  const packs = localPacks ?? basePacks;
 
   const handleSyncAll = async () => {
     setIsSyncing(true);
@@ -76,12 +129,12 @@ export default function DownloadsPage() {
   };
 
   const handleDownload = (id: string) => {
-    setPacks((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, status: "downloading" } : p))
+    setLocalPacks(
+      packs.map((p) => (p.id === id ? { ...p, status: "downloading" } : p))
     );
     setTimeout(() => {
-      setPacks((prev) =>
-        prev.map((p) =>
+      setLocalPacks((prev) =>
+        (prev ?? packs).map((p) =>
           p.id === id
             ? { ...p, status: "ready", lastUpdated: "Just now", checksum: "8f4a19b2c3d4" }
             : p
@@ -91,8 +144,8 @@ export default function DownloadsPage() {
   };
 
   const handleDelete = (id: string) => {
-    setPacks((prev) =>
-      prev.map((p) =>
+    setLocalPacks(
+      packs.map((p) =>
         p.id === id ? { ...p, status: "not_downloaded", lastUpdated: "Not cached" } : p
       )
     );
@@ -157,7 +210,7 @@ export default function DownloadsPage() {
                   Device Storage Quota
                 </span>
                 <span className="font-heading text-xl font-bold text-primary block mt-1">
-                  {offlineStorageStatus.usedStorageGb} / {offlineStorageStatus.totalStorageGb} GB
+                  {storageMetrics.usedLabel}
                 </span>
               </div>
               <div className="size-10 rounded-xl bg-surface-container flex items-center justify-center text-primary">
@@ -168,12 +221,11 @@ export default function DownloadsPage() {
               <div className="h-2 w-full bg-surface-container-highest rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full transition-all duration-300"
-                  style={{ width: `${offlineStorageStatus.quotaPercent}%` }}
+                  style={{ width: `${storageMetrics.percent}%` }}
                 />
               </div>
               <span className="text-[11px] font-mono text-on-surface-variant">
-                {realStorageText ??
-                  `${offlineStorageStatus.quotaPercent}% Utilized • ${offlineStorageStatus.availableStorageGb} GB Free`}
+                {storageMetrics.detail}
               </span>
             </div>
           </div>

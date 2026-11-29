@@ -1,18 +1,10 @@
 import { Suspense, type ReactNode } from "react";
 
-import { travelDocumentsList } from "@/data/travel-documents";
-
 /**
  * Server-component layout for the dynamic `[id]` travel-document segment.
- *
- * The page beneath it is a client component (it reads `params` with `use()`),
- * and a `"use client"` file cannot export `generateStaticParams`. Declaring it
- * here lets `next build` (with `cacheComponents`) prerender every known
- * document id, so `params` and the sidebar's `usePathname()` resolve at build
- * time instead of suspending.
  */
 export function generateStaticParams() {
-  return travelDocumentsList.map((doc) => ({ id: doc.id }));
+  return [{ id: "placeholder" }];
 }
 
 export default function DocumentSegmentLayout({

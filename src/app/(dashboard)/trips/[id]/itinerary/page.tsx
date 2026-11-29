@@ -30,10 +30,9 @@ import {
   Zap,
 } from "lucide-react";
 
-import { kyoto12DayItinerary, type ItineraryDay, type ItineraryActivity } from "@/data/itinerary";
-import { sampleTripsList } from "@/data/trips";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
+import { getTrip, type TripRecord } from "@/services/trips";
 import {
   listActivities,
   createActivity,
@@ -42,17 +41,50 @@ import {
   type ActivityRecord,
 } from "@/services/itinerary";
 
+export interface ItineraryActivity {
+  id: string;
+  timeSlot: string;
+  title: string;
+  category: "Culture" | "Nature" | "Dining" | "Transit" | "Lodging" | "Heritage";
+  location: string;
+  coordinates: string;
+  duration: string;
+  elevation: string;
+  crowdLevel: "Low" | "Moderate" | "High";
+  status: "confirmed" | "optimized" | "contingency";
+  description: string;
+  solarEphemeris?: string;
+  notes?: string;
+  audioKey?: string;
+}
+
+export interface ItineraryDay {
+  dayNumber: number;
+  date: string;
+  title: string;
+  theme: string;
+  weather: string;
+  tempRange: string;
+  goldenHour: string;
+  sunrise: string;
+  sunset: string;
+  activities: ItineraryActivity[];
+}
+
 export default function TripItineraryPage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = use(params);
-  const trip =
-    sampleTripsList.find((t) => t.id === resolvedParams.id) || sampleTripsList[0];
-
   const { user } = useAuth();
   const uid = user?.uid ?? null;
+
+  const tripKey = uid ? `trip-itin-hdr:${uid}:${resolvedParams.id}` : null;
+  const { data: trip } = useAsyncResource<TripRecord | null>(tripKey, async () => {
+    if (!uid) return null;
+    return getTrip(uid, resolvedParams.id);
+  });
 
   const [localDays, setLocalDays] = useState<ItineraryDay[] | null>(null);
   const [selectedDayNumber, setSelectedDayNumber] = useState<number>(1);
@@ -70,15 +102,49 @@ export default function TripItineraryPage({
     }
   );
 
-  // Merge loaded activities into days if they exist
-  const baseDays = useMemo(() => {
-    if (!dbActivities || dbActivities.length === 0) return kyoto12DayItinerary;
-    const updated = kyoto12DayItinerary.map((d) => ({ ...d, activities: [...d.activities] }));
-    for (const act of dbActivities) {
-      const targetDay = updated.find((d) => d.dayNumber === act.day);
-      if (targetDay) {
-        const existingIdx = targetDay.activities.findIndex((a) => a.id === act.id);
-        const mapped: ItineraryActivity = {
+  // Build days dynamically from the real trip & its activities (no static sample itinerary)
+  const baseDays = useMemo<ItineraryDay[]>(() => {
+    const totalDays = Math.max(trip?.durationDays ?? 1, 1);
+    const startMs = trip?.startDate
+      ? new Date(trip.startDate).getTime()
+      : new Date("2026-04-01").getTime();
+    const daysMap = new Map<number, ItineraryDay>();
+
+    for (let i = 1; i <= totalDays; i++) {
+      const dateStr = Number.isFinite(startMs)
+        ? new Date(startMs + (i - 1) * 86_400_000).toISOString().slice(0, 10)
+        : "2026-04-01";
+      daysMap.set(i, {
+        dayNumber: i,
+        date: dateStr,
+        title: `Day ${i}`,
+        theme: trip?.destination || "Expedition Day",
+        weather: "Check local forecast",
+        tempRange: "--",
+        goldenHour: "05:45 / 17:45",
+        sunrise: "05:30",
+        sunset: "18:15",
+        activities: [],
+      });
+    }
+
+    if (dbActivities) {
+      for (const act of dbActivities) {
+        if (!daysMap.has(act.day)) {
+          daysMap.set(act.day, {
+            dayNumber: act.day,
+            date: act.date || "2026-04-01",
+            title: `Day ${act.day}`,
+            theme: trip?.destination || "Expedition Day",
+            weather: "Check local forecast",
+            tempRange: "--",
+            goldenHour: "05:45 / 17:45",
+            sunrise: "05:30",
+            sunset: "18:15",
+            activities: [],
+          });
+        }
+        daysMap.get(act.day)!.activities.push({
           id: act.id,
           timeSlot: act.timeSlot,
           title: act.title,
@@ -93,16 +159,12 @@ export default function TripItineraryPage({
           solarEphemeris: act.solarEphemeris || undefined,
           notes: act.notes || undefined,
           audioKey: act.audioKey || undefined,
-        };
-        if (existingIdx >= 0) {
-          targetDay.activities[existingIdx] = mapped;
-        } else {
-          targetDay.activities.push(mapped);
-        }
+        });
       }
     }
-    return updated;
-  }, [dbActivities]);
+
+    return Array.from(daysMap.values()).sort((a, b) => a.dayNumber - b.dayNumber);
+  }, [dbActivities, trip]);
 
   const days = localDays ?? baseDays;
 
@@ -119,8 +181,8 @@ export default function TripItineraryPage({
   const openAddDrawer = () => {
     setEditingActivity(null);
     setFormTitle("");
-    setFormTime("15:00 – 16:30");
-    setFormLocation("Higashiyama, Kyoto");
+    setFormTime("09:00 – 11:00");
+    setFormLocation(trip?.destination || "");
     setFormCategory("Culture");
     setFormNotes("");
     setIsDrawerOpen(true);
@@ -246,14 +308,14 @@ export default function TripItineraryPage({
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
               <div className="flex items-center gap-2 text-emerald-200">
                 <Link
-                  href={`/trips/${trip.id}`}
+                  href={`/trips/${resolvedParams.id}`}
                   className="hover:text-white transition-colors flex items-center gap-1 font-semibold"
                 >
                   <ArrowLeft className="size-3.5" />
                   <span>Expedition Hub</span>
                 </Link>
                 <span>/</span>
-                <span className="text-white font-medium">{trip.title}</span>
+                <span className="text-white font-medium">{trip?.title || "Expedition"}</span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -275,7 +337,7 @@ export default function TripItineraryPage({
                   AUTONOMOUS WAYPOINT TIMELINE
                 </span>
                 <h1 className="font-heading text-3xl sm:text-4xl font-bold tracking-tight text-white">
-                  {trip.destination} • 12-Day Itinerary
+                  {trip?.destination || "Expedition"} • {days.length}-Day Itinerary
                 </h1>
                 <p className="text-sm text-emerald-100/80 max-w-2xl leading-relaxed">
                   Dual-constraint solver with solar ephemeris alignment, walking buffer buffers, and offline transit schedules.

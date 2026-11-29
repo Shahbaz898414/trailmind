@@ -16,10 +16,79 @@ import {
   XCircle,
 } from "lucide-react";
 
-import { preFlightChecklist } from "@/data/offline";
+import { useAuth } from "@/components/auth/auth-provider";
+import { useAsyncResource } from "@/hooks/use-async-resource";
+import { listTrips, type TripRecord } from "@/services/trips";
+import { getDeviceModelState } from "@/lib/ai/hybrid-model";
+
+interface ChecklistItem {
+  id: string;
+  category: string;
+  title: string;
+  description: string;
+  metric: string;
+  status: "verified" | "warning" | "pending";
+}
 
 export default function PreFlightChecklistPage() {
-  const [items, setItems] = useState(preFlightChecklist);
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
+
+  const tripsKey = uid ? `checklist-trips:${uid}` : null;
+  const { data: trips } = useAsyncResource<TripRecord[]>(tripsKey, async () => {
+    if (!uid) return [];
+    const page = await listTrips(uid, { pageSize: 50 });
+    return page.items;
+  });
+
+  const [manualOverrides, setManualOverrides] = useState<
+    Record<string, ChecklistItem["status"]>
+  >({});
+
+  const tripCount = trips?.length ?? 0;
+  const downloadedCount = (trips ?? []).filter((t) => t.offlineStatus === "downloaded").length;
+  const aiReady = typeof window !== "undefined" && getDeviceModelState().status === "ready";
+
+  const baseItems: ChecklistItem[] = [
+    {
+      id: "chk-trips",
+      category: "STORAGE",
+      title: "Expedition Trips Mirrored Locally",
+      description: `${tripCount} trip(s) mirrored in IndexedDB (${downloadedCount} marked offline-ready).`,
+      metric: `${tripCount} trips`,
+      status: tripCount > 0 ? "verified" : "pending",
+    },
+    {
+      id: "chk-ai",
+      category: "AI ENGINE",
+      title: "On-Device AI Model Status",
+      description: aiReady
+        ? "Chrome Prompt API on-device model ready."
+        : "On-device model not active — cloud Gemini fallback will be used when online.",
+      metric: aiReady ? "Local Ready" : "Cloud Fallback",
+      status: aiReady ? "verified" : "warning",
+    },
+    {
+      id: "chk-auth",
+      category: "SESSION",
+      title: "Authenticated User Session",
+      description: user ? `Signed in as ${user.email || user.uid}` : "Sign in to sync data across devices.",
+      metric: user ? "Active" : "Signed Out",
+      status: user ? "verified" : "pending",
+    },
+  ];
+
+  const items: ChecklistItem[] = baseItems.map((item) => ({
+    ...item,
+    status: manualOverrides[item.id] ?? item.status,
+  }));
+
+  const toggleItem = (id: string, current: ChecklistItem["status"]) => {
+    setManualOverrides((prev) => ({
+      ...prev,
+      [id]: current === "verified" ? "pending" : "verified",
+    }));
+  };
 
   const verifiedCount = items.filter((i) => i.status === "verified").length;
 
@@ -35,7 +104,7 @@ export default function PreFlightChecklistPage() {
             <ArrowLeft className="size-3.5" /> Back to Downloads Hub
           </Link>
           <span className="font-mono text-xs text-emerald-800 font-bold bg-secondary-fixed px-2.5 py-0.5 rounded-full">
-            PRE-FLIGHT GATE: 4/5 VERIFIED
+            PRE-FLIGHT GATE: {verifiedCount}/{items.length} VERIFIED
           </span>
         </div>
 

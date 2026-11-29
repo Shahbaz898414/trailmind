@@ -1,18 +1,15 @@
 import { Suspense, type ReactNode } from "react";
 
-import { sampleTripsList } from "@/data/trips";
-
 /**
  * Server-component layout for the dynamic `[id]` trip segment.
  *
  * The pages beneath it are client components (they read `params` with
  * `use()`), and a `"use client"` file cannot export `generateStaticParams`.
  * Declaring it here — on the server side of the segment — lets `next build`
- * (with `cacheComponents`) prerender every known trip id, so `params` and the
- * sidebar's `usePathname()` resolve at build time instead of suspending.
+ * (with `cacheComponents`) prerender the dynamic shell cleanly.
  */
 export function generateStaticParams() {
-  return sampleTripsList.map((trip) => ({ id: trip.id }));
+  return [{ id: "placeholder" }];
 }
 
 export default function TripSegmentLayout({

@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 
-import { samplePhrases, type PhraseItem } from "@/data/languages";
+import { type PhraseItem } from "@/data/languages";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import { runCapability, type AiSource } from "@/lib/ai/hybrid-model";
@@ -40,20 +40,17 @@ export default function LanguagePage() {
     }
   );
 
-  const allPhrases: PhraseItem[] =
-    dbPhrases && dbPhrases.length > 0
-      ? dbPhrases.map((p) => ({
-          id: p.id,
-          category: p.category,
-          english: p.english,
-          japaneseKanji: p.japaneseKanji,
-          japaneseFurigana: p.japaneseFurigana || p.romaji,
-          romaji: p.romaji,
-          contextNote: p.contextNote,
-          audioKey: p.audioKey,
-          isSavedForOfflineFlashcard: p.isSavedForOfflineFlashcard,
-        }))
-      : samplePhrases;
+  const allPhrases: PhraseItem[] = (dbPhrases ?? []).map((p) => ({
+    id: p.id,
+    category: p.category,
+    english: p.english,
+    japaneseKanji: p.japaneseKanji,
+    japaneseFurigana: p.japaneseFurigana || p.romaji,
+    romaji: p.romaji,
+    contextNote: p.contextNote,
+    audioKey: p.audioKey,
+    isSavedForOfflineFlashcard: p.isSavedForOfflineFlashcard,
+  }));
 
   const [activeTab, setActiveTab] = useState<"console" | "phrasebook">("console");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
@@ -322,7 +319,7 @@ export default function LanguagePage() {
                   COMMON DISPATCH PROMPTS
                 </span>
                 <div className="flex flex-col gap-2">
-                  {samplePhrases.slice(0, 4).map((p) => (
+                  {allPhrases.slice(0, 4).map((p) => (
                     <button
                       key={p.id}
                       type="button"

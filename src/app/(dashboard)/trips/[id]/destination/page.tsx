@@ -22,7 +22,6 @@ import {
   Wind,
 } from "lucide-react";
 
-import { sampleTripsList, type TripModel } from "@/data/trips";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import { getTrip, type TripRecord } from "@/services/trips";
@@ -37,40 +36,40 @@ export default function DestinationDeepDivePage({
   const uid = user?.uid ?? null;
 
   const tripKey = uid ? `trip-dest:${uid}:${resolvedParams.id}` : null;
-  const { data: dbTrip } = useAsyncResource<TripRecord | null>(tripKey, async () => {
-    if (!uid) return null;
-    return getTrip(uid, resolvedParams.id);
-  });
+  const { data: trip, loading } = useAsyncResource<TripRecord | null>(
+    tripKey,
+    async () => {
+      if (!uid) return null;
+      return getTrip(uid, resolvedParams.id);
+    }
+  );
 
-  const fallbackTrip =
-    sampleTripsList.find((t) => t.id === resolvedParams.id) || sampleTripsList[0];
+  if (loading) {
+    return (
+      <div className="w-full min-h-screen bg-surface flex items-center justify-center">
+        <p className="text-sm text-on-surface-variant">Loading destination dossier…</p>
+      </div>
+    );
+  }
 
-  const trip: TripModel = dbTrip
-    ? {
-        ...fallbackTrip,
-        id: dbTrip.id,
-        title: dbTrip.title,
-        destination: dbTrip.destination,
-        region: dbTrip.region,
-        country: dbTrip.country,
-        countryCode: dbTrip.countryCode,
-        startDate: dbTrip.startDate,
-        endDate: dbTrip.endDate,
-        durationDays: dbTrip.durationDays,
-        status: dbTrip.status,
-        travelers: dbTrip.travelers,
-        offlineStatus: dbTrip.offlineStatus,
-        offlineSizeMb: dbTrip.offlineSizeMb,
-        coverImage: dbTrip.coverImage,
-        heroImage: dbTrip.heroImage ?? undefined,
-        summary: dbTrip.summary,
-        terrainType: dbTrip.terrainType,
-        averageElevation: dbTrip.averageElevation,
-        packWeightKg: dbTrip.packWeightKg,
-        maxWeightKg: dbTrip.maxWeightKg,
-        satelliteSyncCadence: dbTrip.satelliteSyncCadence,
-      }
-    : fallbackTrip;
+  if (!trip) {
+    return (
+      <div className="w-full min-h-screen bg-surface flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-border p-8 text-center max-w-md">
+          <p className="text-sm font-semibold text-primary">Expedition not found</p>
+          <p className="text-xs text-on-surface-variant mt-1">
+            This trip does not exist in your account or offline cache yet.
+          </p>
+          <Link
+            href="/trips"
+            className="mt-4 inline-block px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold"
+          >
+            Back to My Trips
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="w-full min-h-screen bg-surface">

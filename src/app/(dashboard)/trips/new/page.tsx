@@ -234,23 +234,17 @@ export default function CreateTripPage() {
           {/* STEP 1: Scope & Parameters */}
           {currentStep === 1 && (
             <div className="flex flex-col gap-6 animate-in fade-in duration-200">
-              {/* Hero Banner for Destination Staging */}
-              <div className="relative h-48 sm:h-56 rounded-xl overflow-hidden">
-                <Image
-                  src="/images/stitch/create-trip-kumano-kodo-daimon-zaka.jpg"
-                  alt="Daimon-zaka Kumano Kodo"
-                  fill
-                  className="object-cover"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent" />
-                <div className="absolute bottom-4 left-4 right-4 text-white">
-                  <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300 font-semibold">
-                    PRE-STAGED EXPEDITION CORRIDOR
-                  </span>
-                  <h3 className="font-heading text-xl sm:text-2xl font-bold">
-                    Kumano Kodo Daimon-Zaka Ancient Cedar Trail
-                  </h3>
-                </div>
+              {/* Dynamic Expedition Preview Header */}
+              <div className="rounded-xl bg-gradient-to-r from-[#003426] to-[#164b3b] p-5 text-white flex flex-col gap-1">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-emerald-300 font-semibold">
+                  NEW EXPEDITION BLUEPRINT
+                </span>
+                <h3 className="font-heading text-xl sm:text-2xl font-bold">
+                  {title.trim() || destination.trim() || "Untitled Expedition"}
+                </h3>
+                {destination.trim() && title.trim() && (
+                  <p className="text-xs text-emerald-100/80">{destination}</p>
+                )}
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5">

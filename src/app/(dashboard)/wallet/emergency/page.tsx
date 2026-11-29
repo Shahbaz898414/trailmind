@@ -18,8 +18,7 @@ import {
   Volume2,
 } from "lucide-react";
 
-import { currentUser } from "@/data/user";
-import { emergencyContactsList, fieldRescueServices } from "@/data/emergency-contacts";
+import { fieldRescueServices } from "@/data/emergency-contacts";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import {
@@ -40,7 +39,7 @@ export default function EmergencyPage() {
     }
   );
 
-  const contacts = dbContacts && dbContacts.length > 0 ? dbContacts : emergencyContactsList;
+  const contacts = dbContacts ?? [];
 
   const [isBeaconActive, setIsBeaconActive] = useState(false);
   const [sosArmed, setSosArmed] = useState(false);
@@ -151,13 +150,13 @@ export default function EmergencyPage() {
                 </div>
                 <div>
                   <h3 className="font-heading text-lg font-bold text-primary">
-                    {currentUser.name}
+                    {user?.displayName || user?.email || "Traveler"}
                   </h3>
                   <p className="text-xs text-on-surface-variant font-mono">
-                    Blood Type: {currentUser.bloodType}
+                    Blood Type: Not configured
                   </p>
                   <p className="text-xs text-on-surface-variant mt-0.5">
-                    {currentUser.medicalNotes}
+                    Configure medical directives in Settings → Profile.
                   </p>
                 </div>
               </div>

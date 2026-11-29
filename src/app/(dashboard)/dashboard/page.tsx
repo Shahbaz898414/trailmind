@@ -37,7 +37,6 @@ import {
   type StorageEstimateInfo,
 } from "@/lib/offline/storage-manager";
 import { listTrips, type TripRecord } from "@/services/trips";
-import { recommendedDestinations } from "@/data/destinations";
 
 const IDLE_SYNC: SyncEngineState = { status: "idle", pending: 0, conflicts: 0 };
 
@@ -498,78 +497,6 @@ export default function DashboardPage() {
           )}
         </div>
 
-        {/* Recommended Adventure Blueprints */}
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="font-heading text-xl font-bold text-primary">Recommended Expedition Blueprints</h2>
-              <p className="text-xs text-on-surface-variant mt-0.5">
-                Curated remote routes with verified DEM offline contour profiles and low-cell contingency models.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {recommendedDestinations.slice(0, 3).map((dest) => (
-              <div
-                key={dest.id}
-                className="rounded-2xl bg-white border border-border shadow-sm overflow-hidden flex flex-col group hover:shadow-md transition-shadow"
-              >
-                <div className="relative h-48 bg-surface-container-high overflow-hidden">
-                  <Image
-                    src={dest.image}
-                    alt={dest.title}
-                    fill
-                    className="object-cover group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute top-3 left-3 flex flex-wrap gap-1">
-                    <span className="px-2 py-0.5 rounded-full bg-white/90 backdrop-blur-md text-primary text-[11px] font-semibold">
-                      {dest.badge1}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-semibold">
-                      {dest.badge2}
-                    </span>
-                  </div>
-                  <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white font-mono text-[11px]">
-                    {dest.duration} • {dest.distance}
-                  </div>
-                </div>
-
-                <div className="p-5 flex flex-col justify-between flex-1 gap-3">
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-secondary text-xs">
-                      <span>{dest.location}</span>
-                      <span className="font-mono font-semibold">{dest.elevation}</span>
-                    </div>
-                    <h3 className="font-heading text-base font-bold text-primary group-hover:text-primary-container transition-colors">
-                      {dest.title}
-                    </h3>
-                    <p className="text-xs text-on-surface-variant line-clamp-2 leading-relaxed">
-                      {dest.description}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-2 border-t border-border/60">
-                    <span className="text-[11px] font-mono text-on-surface-variant flex items-center gap-1">
-                      {online ? (
-                        <Wifi className="size-3 text-secondary" />
-                      ) : (
-                        <WifiOff className="size-3 text-error" />
-                      )}
-                      {dest.connectivityBadge}
-                    </span>
-                    <Link
-                      href="/trips/new"
-                      className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary hover:text-white text-on-surface text-xs font-semibold transition-colors"
-                    >
-                      Stage Blueprint
-                    </Link>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
       </div>
     </div>
   );

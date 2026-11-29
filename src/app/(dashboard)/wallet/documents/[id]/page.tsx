@@ -19,7 +19,7 @@ import {
   X,
 } from "lucide-react";
 
-import { travelDocumentsList, type TravelDocumentItem } from "@/data/travel-documents";
+import { type TravelDocumentItem } from "@/data/travel-documents";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import { getDocument, type TravelDocumentRecord } from "@/services/documents";
@@ -34,28 +34,53 @@ export default function DocumentDetailsPage({
   const uid = user?.uid ?? null;
 
   const docKey = uid ? `doc:${uid}:${resolvedParams.id}` : null;
-  const { data: dbDoc } = useAsyncResource<TravelDocumentRecord | null>(docKey, async () => {
-    if (!uid) return null;
-    return getDocument(uid, resolvedParams.id);
-  });
-
-  const fallbackDoc =
-    travelDocumentsList.find((d) => d.id === resolvedParams.id) || travelDocumentsList[0];
-
-  const doc: TravelDocumentItem = dbDoc
-    ? {
-        ...dbDoc,
-        seatOrRoom: dbDoc.seatOrRoom ?? undefined,
-        departureTime: dbDoc.departureTime ?? undefined,
-        arrivalTime: dbDoc.arrivalTime ?? undefined,
-        departureStation: dbDoc.departureStation ?? undefined,
-        arrivalStation: dbDoc.arrivalStation ?? undefined,
-        image: dbDoc.image ?? undefined,
-      }
-    : fallbackDoc;
+  const { data: dbDoc, loading } = useAsyncResource<TravelDocumentRecord | null>(
+    docKey,
+    async () => {
+      if (!uid) return null;
+      return getDocument(uid, resolvedParams.id);
+    }
+  );
 
   const [isFlashMode, setIsFlashMode] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  if (loading) {
+    return (
+      <div className="w-full min-h-screen bg-surface flex items-center justify-center">
+        <p className="text-sm text-on-surface-variant">Loading document…</p>
+      </div>
+    );
+  }
+
+  if (!dbDoc) {
+    return (
+      <div className="w-full min-h-screen bg-surface flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-border p-8 text-center max-w-md">
+          <p className="text-sm font-semibold text-primary">Document not found</p>
+          <p className="text-xs text-on-surface-variant mt-1">
+            This pass is not in your wallet yet.
+          </p>
+          <Link
+            href="/wallet"
+            className="mt-4 inline-block px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold"
+          >
+            Back to Travel Wallet
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const doc: TravelDocumentItem = {
+    ...dbDoc,
+    seatOrRoom: dbDoc.seatOrRoom ?? undefined,
+    departureTime: dbDoc.departureTime ?? undefined,
+    arrivalTime: dbDoc.arrivalTime ?? undefined,
+    departureStation: dbDoc.departureStation ?? undefined,
+    arrivalStation: dbDoc.arrivalStation ?? undefined,
+    image: dbDoc.image ?? undefined,
+  };
 
   const copyBarcode = () => {
     navigator.clipboard?.writeText(doc.barcodeValue);
