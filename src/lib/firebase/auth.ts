@@ -64,6 +64,8 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   "auth/user-disabled": "This account has been disabled.",
   "auth/operation-not-allowed":
     "That sign-in method isn't enabled for this project yet.",
+  "auth/configuration-not-found":
+    "Firebase Authentication isn't enabled for this project yet. Open Firebase Console → Authentication → Get started, and enable Email/Password.",
   "auth/popup-closed-by-user": "Sign-in was cancelled before it finished.",
   "auth/popup-blocked":
     "Your browser blocked the sign-in window. Allow popups for this site and retry.",

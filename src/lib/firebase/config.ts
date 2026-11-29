@@ -15,20 +15,31 @@ import { z } from "zod";
  *   Security Rules, Auth and App Check, not from hiding these values.
  */
 
+const optionalString = z.preprocess(
+  (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+  z.string().trim().min(1).optional()
+);
+
 const firebaseEnvSchema = z.object({
-  NEXT_PUBLIC_FIREBASE_API_KEY: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_PROJECT_ID: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_APP_ID: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_FIREBASE_AI_MODEL: z.string().trim().min(1).optional(),
-  NEXT_PUBLIC_ENABLE_SERVICE_WORKER: z.enum(["true", "false"]).optional(),
-  NEXT_PUBLIC_USE_FIREBASE_EMULATORS: z.enum(["true", "false"]).optional(),
+  NEXT_PUBLIC_FIREBASE_API_KEY: optionalString,
+  NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: optionalString,
+  NEXT_PUBLIC_FIREBASE_PROJECT_ID: optionalString,
+  NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET: optionalString,
+  NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID: optionalString,
+  NEXT_PUBLIC_FIREBASE_APP_ID: optionalString,
+  NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID: optionalString,
+  NEXT_PUBLIC_FIREBASE_APPCHECK_SITE_KEY: optionalString,
+  NEXT_PUBLIC_FIREBASE_AI_MODEL: optionalString,
+  NEXT_PUBLIC_ENABLE_SERVICE_WORKER: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.enum(["true", "false"]).optional()
+  ),
+  NEXT_PUBLIC_USE_FIREBASE_EMULATORS: z.preprocess(
+    (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
+    z.enum(["true", "false"]).optional()
+  ),
   /** Host for the local Firebase Emulator Suite (Auth/Firestore/Storage). */
-  NEXT_PUBLIC_FIREBASE_EMULATOR_HOST: z.string().trim().min(1).optional(),
+  NEXT_PUBLIC_FIREBASE_EMULATOR_HOST: optionalString,
 });
 
 /**
