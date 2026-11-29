@@ -18,8 +18,43 @@ import {
 } from "lucide-react";
 
 import { samplePhrases, type PhraseItem } from "@/data/languages";
+import { useAuth } from "@/components/auth/auth-provider";
+import { useAsyncResource } from "@/hooks/use-async-resource";
+import { runCapability, type AiSource } from "@/lib/ai/hybrid-model";
+import type { PhraseAssist } from "@/lib/ai/capabilities";
+import {
+  listSavedPhrases,
+  type SavedPhraseRecord,
+} from "@/services/language";
 
 export default function LanguagePage() {
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
+
+  const phrasesKey = uid ? `language-phrases:${uid}` : null;
+  const { data: dbPhrases } = useAsyncResource<SavedPhraseRecord[]>(
+    phrasesKey,
+    async () => {
+      if (!uid) return [];
+      return listSavedPhrases(uid);
+    }
+  );
+
+  const allPhrases: PhraseItem[] =
+    dbPhrases && dbPhrases.length > 0
+      ? dbPhrases.map((p) => ({
+          id: p.id,
+          category: p.category,
+          english: p.english,
+          japaneseKanji: p.japaneseKanji,
+          japaneseFurigana: p.japaneseFurigana || p.romaji,
+          romaji: p.romaji,
+          contextNote: p.contextNote,
+          audioKey: p.audioKey,
+          isSavedForOfflineFlashcard: p.isSavedForOfflineFlashcard,
+        }))
+      : samplePhrases;
+
   const [activeTab, setActiveTab] = useState<"console" | "phrasebook">("console");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
 
@@ -30,6 +65,8 @@ export default function LanguagePage() {
     furigana: "ひがしやま の いしべいこうじ ちかく の もとなご りょかん まで おねがいします。",
     romaji: "Higashiyama no Ishibei-kōji chikaku no 'Motonaga Ryokan' made onegaishimasu.",
   });
+  const [translating, setTranslating] = useState(false);
+  const [inferenceSource, setInferenceSource] = useState<AiSource | "local-dictionary">("local-dictionary");
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
 
@@ -42,15 +79,50 @@ export default function LanguagePage() {
     "Direction & Trail",
   ];
 
-  const handleTranslate = () => {
-    // Simulated instant offline neural translation
-    if (englishInput.toLowerCase().includes("water")) {
+  const handleTranslate = async () => {
+    const query = englishInput.trim();
+    if (!query || translating) return;
+    setTranslating(true);
+    try {
+      const res = await runCapability("phrase-assist", {
+        intent: query,
+        language: "Japanese",
+      });
+      const parsed = res.data as unknown as PhraseAssist;
+      const first = parsed?.phrases?.[0];
+      if (first) {
+        setTranslatedOutput({
+          kanji: first.phrase,
+          furigana: first.usageNote || first.pronunciation,
+          romaji: first.pronunciation,
+        });
+        setInferenceSource(res.source);
+        setTranslating(false);
+        return;
+      }
+    } catch {
+      // Fallback to local dictionary when Firebase AI Logic / Chrome Prompt API is unavailable
+    }
+
+    const qLower = query.toLowerCase();
+    const matched = allPhrases.find(
+      (p) =>
+        p.english.toLowerCase().includes(qLower) ||
+        qLower.split(/\s+/).some((w) => w.length > 3 && p.english.toLowerCase().includes(w))
+    );
+    if (matched) {
+      setTranslatedOutput({
+        kanji: matched.japaneseKanji,
+        furigana: matched.japaneseFurigana,
+        romaji: matched.romaji,
+      });
+    } else if (qLower.includes("water")) {
       setTranslatedOutput({
         kanji: "近くに飲める湧き水はありますか？",
         furigana: "ちかく に のめる わきみず は あります か？",
         romaji: "Chikaku ni nomeru wakimizu wa arimasu ka?",
       });
-    } else if (englishInput.toLowerCase().includes("bill") || englishInput.toLowerCase().includes("check")) {
+    } else if (qLower.includes("bill") || qLower.includes("check")) {
       setTranslatedOutput({
         kanji: "お会計をお願いします。",
         furigana: "おかいけい を おねがいします。",
@@ -63,10 +135,20 @@ export default function LanguagePage() {
         romaji: "Higashiyama no Ishibei-kōji chikaku no 'Motonaga Ryokan' made onegaishimasu.",
       });
     }
+    setInferenceSource("local-dictionary");
+    setTranslating(false);
   };
 
   const handlePlayAudio = () => {
     setIsPlayingAudio(true);
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(translatedOutput.kanji);
+      utterance.lang = "ja-JP";
+      utterance.onend = () => setIsPlayingAudio(false);
+      utterance.onerror = () => setIsPlayingAudio(false);
+      window.speechSynthesis.speak(utterance);
+    }
     setTimeout(() => setIsPlayingAudio(false), 2000);
   };
 
@@ -76,7 +158,7 @@ export default function LanguagePage() {
     setTimeout(() => setIsCopied(false), 1500);
   };
 
-  const filteredPhrases = samplePhrases.filter((p) => {
+  const filteredPhrases = allPhrases.filter((p) => {
     if (selectedCategory === "All") return true;
     return p.category === selectedCategory;
   });
@@ -130,7 +212,7 @@ export default function LanguagePage() {
                 : "text-on-surface-variant hover:text-on-surface"
             }`}
           >
-            Bilingual Phrasebook ({samplePhrases.length} Cards)
+            Bilingual Phrasebook ({allPhrases.length} Cards)
           </button>
         </div>
 
@@ -172,14 +254,19 @@ export default function LanguagePage() {
                   />
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[11px] font-mono text-on-surface-variant">
-                      Kokoro-82M on-device phonetic engine
+                      {inferenceSource === "on_device"
+                        ? "Chrome Prompt API (On-Device)"
+                        : inferenceSource === "in_cloud"
+                        ? "Firebase AI Logic (Gemini)"
+                        : "Offline Phrasebook Engine"}
                     </span>
                     <button
                       type="button"
                       onClick={handleTranslate}
-                      className="px-5 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-sm cursor-pointer"
+                      disabled={translating}
+                      className="px-5 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-60"
                     >
-                      Translate Offline
+                      {translating ? "Translating..." : "Translate"}
                     </button>
                   </div>
                 </div>

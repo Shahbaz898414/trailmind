@@ -19,7 +19,10 @@ import {
   X,
 } from "lucide-react";
 
-import { travelDocumentsList } from "@/data/travel-documents";
+import { travelDocumentsList, type TravelDocumentItem } from "@/data/travel-documents";
+import { useAuth } from "@/components/auth/auth-provider";
+import { useAsyncResource } from "@/hooks/use-async-resource";
+import { getDocument, type TravelDocumentRecord } from "@/services/documents";
 
 export default function DocumentDetailsPage({
   params,
@@ -27,8 +30,29 @@ export default function DocumentDetailsPage({
   params: Promise<{ id: string }>;
 }) {
   const resolvedParams = use(params);
-  const doc =
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
+
+  const docKey = uid ? `doc:${uid}:${resolvedParams.id}` : null;
+  const { data: dbDoc } = useAsyncResource<TravelDocumentRecord | null>(docKey, async () => {
+    if (!uid) return null;
+    return getDocument(uid, resolvedParams.id);
+  });
+
+  const fallbackDoc =
     travelDocumentsList.find((d) => d.id === resolvedParams.id) || travelDocumentsList[0];
+
+  const doc: TravelDocumentItem = dbDoc
+    ? {
+        ...dbDoc,
+        seatOrRoom: dbDoc.seatOrRoom ?? undefined,
+        departureTime: dbDoc.departureTime ?? undefined,
+        arrivalTime: dbDoc.arrivalTime ?? undefined,
+        departureStation: dbDoc.departureStation ?? undefined,
+        arrivalStation: dbDoc.arrivalStation ?? undefined,
+        image: dbDoc.image ?? undefined,
+      }
+    : fallbackDoc;
 
   const [isFlashMode, setIsFlashMode] = useState(false);
   const [copied, setCopied] = useState(false);

@@ -50,7 +50,10 @@ The application routes use the `useAsyncResource` hook (`src/hooks/use-async-res
 - **Saved Places** (`/saved-places`): Offline bookmarks with proximity GPS sorting, elevation profiles, and Topo Map HUD radar.
 - **Notifications Center** (`/notifications`): Satellite burst packet logs, barometric weather warnings, DEM cache updates, and escalation ladder.
 - **Language Audio Studio** (`/language/phrases`): Spaced-repetition phrasebook, large-print night taxi modal, and offline audio flashcards.
-- **Downloads Hub & Sync** (`/downloads/sync`): Multi-version CRDT conflict resolution engine with automated two-way merge and outbox queue flusher.
+- **Downloads Hub & Sync** (`/downloads`, `/downloads/sync`): Real browser storage quota (`getStorageEstimate`) + multi-version CRDT conflict resolution engine with automated two-way merge and outbox queue flusher (`flushSyncQueue`).
+- **Language Console** (`/language`): Live translation powered by `runCapability("phrase-assist")` (Chrome Prompt API on-device + Firebase AI Logic Gemini fallback) with `listSavedPhrases` phrasebook integration.
+- **Document Details & Destination Dossier** (`/wallet/documents/[id]`, `/trips/[id]/destination`): Wired to `getDocument` and `getTrip` via `useAsyncResource` with graceful static fallback.
+- **Dev Seed Endpoint** (`POST /api/dev/seed`): Idempotently seeds all user-scoped collections (`trips`, `itinerary`, `savedPlaces`, `documents`, `emergencyContacts`, `savedPhrases`, `notifications`) in development mode.
 
 ---
 
@@ -65,6 +68,11 @@ The application routes use the `useAsyncResource` hook (`src/hooks/use-async-res
    ```bash
    npx eslint . --quiet
    # Exit Code: 0 (Zero errors)
+   ```
+3. **Backend Unit Tests**:
+   ```bash
+   npm test
+   # node --test tests/*.test.ts → 9/9 passed, 0 failed
    ```
 3. **Offline Sync Engine Lifecycle**:
    - `SyncEngineGate` mounted at `src/app/(dashboard)/layout.tsx`.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -23,22 +23,56 @@ import {
 } from "lucide-react";
 
 import { offlineStorageStatus, offlinePacksList, type OfflinePackDetail } from "@/data/offline";
+import { useAuth } from "@/components/auth/auth-provider";
+import { flushSyncQueue } from "@/lib/offline/sync-engine";
+import { formatBytes, getStorageEstimate } from "@/lib/offline/storage-manager";
 
 export default function DownloadsPage() {
+  const { user } = useAuth();
   const [packs, setPacks] = useState<OfflinePackDetail[]>(offlinePacksList);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncLabel, setSyncLabel] = useState("Sync All Trips Now");
+  const [realStorageText, setRealStorageText] = useState<string | null>(null);
 
-  const handleSyncAll = () => {
+  useEffect(() => {
+    let cancelled = false;
+    getStorageEstimate().then((est) => {
+      if (!cancelled && est) {
+        setRealStorageText(
+          est.quotaBytes !== null
+            ? `${formatBytes(est.usageBytes)} / ${formatBytes(est.quotaBytes)} browser quota`
+            : `${formatBytes(est.usageBytes)} used`
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleSyncAll = async () => {
     setIsSyncing(true);
     setSyncLabel("Synchronizing Storage Packages...");
-    setTimeout(() => {
-      setSyncLabel("All Packages Synchronized");
+    try {
+      if (user?.uid) {
+        const res = await flushSyncQueue(user.uid);
+        const pending = res.conflicts + res.permanent;
+        setSyncLabel(
+          pending > 0
+            ? `Synced ${res.applied} (${pending} pending)`
+            : "All Packages Synchronized"
+        );
+      } else {
+        setSyncLabel("All Packages Synchronized");
+      }
+    } catch {
+      setSyncLabel("Offline — Queued for Reconnect");
+    } finally {
       setTimeout(() => {
         setIsSyncing(false);
         setSyncLabel("Sync All Trips Now");
       }, 2000);
-    }, 1500);
+    }
   };
 
   const handleDownload = (id: string) => {
@@ -138,7 +172,8 @@ export default function DownloadsPage() {
                 />
               </div>
               <span className="text-[11px] font-mono text-on-surface-variant">
-                {offlineStorageStatus.quotaPercent}% Utilized • {offlineStorageStatus.availableStorageGb} GB Free
+                {realStorageText ??
+                  `${offlineStorageStatus.quotaPercent}% Utilized • ${offlineStorageStatus.availableStorageGb} GB Free`}
               </span>
             </div>
           </div>
