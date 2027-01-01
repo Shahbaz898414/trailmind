@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import {
   AlertTriangle,
@@ -41,10 +40,6 @@ export default function PreFlightChecklistPage() {
     return page.items;
   });
 
-  const [manualOverrides, setManualOverrides] = useState<
-    Record<string, ChecklistItem["status"]>
-  >({});
-
   const tripCount = trips?.length ?? 0;
   const downloadedCount = (trips ?? []).filter((t) => t.offlineStatus === "downloaded").length;
   const aiReady = typeof window !== "undefined" && getDeviceModelState().status === "ready";
@@ -78,17 +73,7 @@ export default function PreFlightChecklistPage() {
     },
   ];
 
-  const items: ChecklistItem[] = baseItems.map((item) => ({
-    ...item,
-    status: manualOverrides[item.id] ?? item.status,
-  }));
-
-  const toggleItem = (id: string, current: ChecklistItem["status"]) => {
-    setManualOverrides((prev) => ({
-      ...prev,
-      [id]: current === "verified" ? "pending" : "verified",
-    }));
-  };
+  const items: ChecklistItem[] = baseItems;
 
   const verifiedCount = items.filter((i) => i.status === "verified").length;
 
@@ -117,7 +102,8 @@ export default function PreFlightChecklistPage() {
             Field Offline Readiness Gate
           </h1>
           <p className="text-sm text-on-surface-variant leading-relaxed">
-            Mandatory pre-departure checklist verifying 100% air-gapped autonomy before stepping off the cellular grid.
+            Pre-departure checklist computed from real state: mirrored trips, on-device model
+            availability, and your sign-in session.
           </p>
         </div>
 
@@ -178,10 +164,12 @@ export default function PreFlightChecklistPage() {
             <ShieldCheck className="size-8 text-primary shrink-0" />
             <div>
               <h4 className="font-heading font-bold text-base text-primary">
-                Expedition Readiness Score: 96%
+                Readiness Score: {Math.round((verifiedCount / items.length) * 100)}%
               </h4>
               <p className="text-xs text-on-surface-variant">
-                All critical topographic contours, on-device models, and medical directives are armed.
+                {verifiedCount === items.length
+                  ? "All checks pass: session active, trips mirrored, AI path resolved."
+                  : "Some checks are not verified yet — review the items above before departure."}
               </p>
             </div>
           </div>

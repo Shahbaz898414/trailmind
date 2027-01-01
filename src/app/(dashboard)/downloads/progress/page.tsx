@@ -1,40 +1,101 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
   CheckCircle2,
-  Clock,
-  Cpu,
   Database,
-  Download,
   HardDrive,
-  Mountain,
-  Pause,
-  Play,
-  Radio,
   RefreshCw,
   ShieldCheck,
-  Volume2,
-  X,
 } from "lucide-react";
 
+import { useAuth } from "@/components/auth/auth-provider";
+import {
+  getSyncEngineState,
+  subscribeSyncState,
+  flushSyncQueue,
+  type SyncEngineState,
+} from "@/lib/offline/sync-engine";
+import {
+  formatBytes,
+  getStorageEstimate,
+} from "@/lib/offline/storage-manager";
+import { getQueueCounts } from "@/lib/offline/mutation-queue";
+
+const IDLE_ENGINE: SyncEngineState = { status: "idle", pending: 0, conflicts: 0 };
+
+/**
+ * Live monitor for what's actually happening on this device: sync engine
+ * state, outbox counts, and browser storage usage. There is no background
+ * "download" pipeline — trip data is mirrored by Firestore's offline cache
+ * and the Dexie mirror, and that's what this screen reports honestly.
+ */
 export default function DownloadProgressMonitorPage() {
-  const [progress, setProgress] = useState(72);
-  const [isPaused, setIsPaused] = useState(false);
-  const [downloadSpeed, setDownloadSpeed] = useState("18.4 MB/s");
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
+
+  const engine = useSyncExternalStore(
+    subscribeSyncState,
+    getSyncEngineState,
+    () => IDLE_ENGINE
+  );
+
+  const [counts, setCounts] = useState<{ pending: number; conflicts: number }>({
+    pending: 0,
+    conflicts: 0,
+  });
+  const [storage, setStorage] = useState<string>("Calculating browser storage…");
+  const [flushing, setFlushing] = useState(false);
+  const [flushMsg, setFlushMsg] = useState<string | null>(null);
+
+  const refreshCounts = () => {
+    getQueueCounts()
+      .then(setCounts)
+      .catch(() => undefined);
+  };
 
   useEffect(() => {
-    if (isPaused || progress >= 100) return;
-    const interval = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) return 100;
-        return prev + 1;
-      });
-    }, 400);
-    return () => clearInterval(interval);
-  }, [isPaused, progress]);
+    let cancelled = false;
+    refreshCounts();
+    getStorageEstimate().then((est) => {
+      if (cancelled || !est) return;
+      setStorage(
+        est.quotaBytes !== null
+          ? `${formatBytes(est.usageBytes)} used of ${formatBytes(est.quotaBytes)} quota`
+          : `${formatBytes(est.usageBytes)} used`
+      );
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleFlush = async () => {
+    if (!uid || flushing) return;
+    setFlushing(true);
+    setFlushMsg(null);
+    try {
+      const res = await flushSyncQueue(uid);
+      if (res.status === "offline") {
+        setFlushMsg("Offline — changes stay queued until the connection returns.");
+      } else if (res.status === "unconfigured") {
+        setFlushMsg("Backend not configured — nothing to sync.");
+      } else if (res.status === "already-running") {
+        setFlushMsg("A sync pass is already running.");
+      } else {
+        setFlushMsg(
+          `Applied ${res.applied}. ${res.conflicts} conflict(s), ${res.permanent} permanent failure(s).`
+        );
+      }
+    } catch (err) {
+      setFlushMsg(err instanceof Error ? err.message : "Sync failed.");
+    } finally {
+      setFlushing(false);
+      refreshCounts();
+    }
+  };
 
   return (
     <div className="w-full min-h-screen bg-surface">
@@ -48,113 +109,114 @@ export default function DownloadProgressMonitorPage() {
             <ArrowLeft className="size-3.5" /> Back to Downloads Hub
           </Link>
           <span className="font-mono text-xs text-secondary font-bold">
-            STAGE RUNNER: WORKER #04
+            SYNC ENGINE MONITOR
           </span>
         </div>
 
-        {/* Primary Download Progress Card */}
+        {/* Primary Status Card */}
         <div className="bg-white rounded-3xl border border-border shadow-xl p-6 sm:p-10 flex flex-col gap-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border pb-6">
             <div className="flex flex-col gap-1">
               <span className="font-mono text-xs uppercase tracking-widest text-secondary font-bold">
-                MULTI-THREADED OFF-GRID STAGING
+                OFFLINE MIRROR & SYNC STATUS
               </span>
               <h1 className="font-heading text-2xl sm:text-3xl font-bold text-primary tracking-tight">
-                Kyoto & Kansai Wilderness Basin (v4.2)
+                {engine.status === "syncing"
+                  ? `Syncing ${engine.processed} / ${engine.total}…`
+                  : engine.status === "error"
+                  ? "Sync error"
+                  : counts.pending > 0
+                  ? `${counts.pending} change(s) waiting to sync`
+                  : "Everything synced"}
               </h1>
               <p className="text-xs text-on-surface-variant">
-                Staging 612 MB DEM contour rasters, quantized Gemma-2B INT4 weights, and HNSW vector index.
+                {engine.status === "error"
+                  ? engine.message
+                  : "Trip data lives in Firestore, mirrored to this device's IndexedDB for offline reads."}
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsPaused(!isPaused)}
-                className="px-4 py-2 rounded-xl bg-surface-container hover:bg-surface-container-high text-primary text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
-              >
-                {isPaused ? <Play className="size-3.5" /> : <Pause className="size-3.5" />}
-                <span>{isPaused ? "Resume" : "Pause"}</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Progress Bar & Rate Telemetry */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between text-xs font-mono">
-              <span className="font-bold text-primary">{progress}% Downloaded</span>
-              <span className="text-secondary font-semibold">
-                {isPaused ? "Paused" : `${downloadSpeed} • Est. 42s remaining`}
-              </span>
-            </div>
-
-            <div className="h-4 w-full bg-surface-container-highest rounded-full overflow-hidden p-0.5">
-              <div
-                className="h-full bg-primary rounded-full transition-all duration-300"
-                style={{ width: `${progress}%` }}
+            <button
+              type="button"
+              onClick={handleFlush}
+              disabled={!uid || flushing}
+              className="px-4 py-2.5 rounded-xl bg-primary hover:bg-primary-container text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`size-4 ${flushing || engine.status === "syncing" ? "animate-spin" : ""}`}
               />
-            </div>
-
-            <div className="flex items-center justify-between text-[11px] text-on-surface-variant font-mono">
-              <span>{Math.round((612 * progress) / 100)} MB of 612 MB</span>
-              <span>SHA-256 Verified Threads (8 Cores)</span>
-            </div>
+              <span>{flushing ? "Syncing…" : "Sync Now"}</span>
+            </button>
           </div>
 
-          {/* Staging Pipeline Components */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-4 border-t border-border">
-            <div className="p-4 rounded-xl bg-surface-container-low border border-border flex items-center justify-between">
-              <div className="flex items-center gap-3">
-                <Mountain className="size-5 text-primary" />
-                <div>
-                  <span className="font-semibold text-xs text-primary block">10m DEM Topo Contours</span>
-                  <span className="text-[11px] text-on-surface-variant">280 MB • 1:25k Quad Tiles</span>
-                </div>
-              </div>
-              <CheckCircle2 className="size-4 text-emerald-600" />
-            </div>
+          {flushMsg && (
+            <p className="text-xs font-semibold text-primary">{flushMsg}</p>
+          )}
 
+          {/* Status tiles */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2">
             <div className="p-4 rounded-xl bg-surface-container-low border border-border flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <Cpu className="size-5 text-primary" />
+                <RefreshCw className="size-5 text-primary" />
                 <div>
-                  <span className="font-semibold text-xs text-primary block">Gemma-2B Neural Weights</span>
-                  <span className="text-[11px] text-on-surface-variant">195 MB • INT4 WebGPU Matrix</span>
+                  <span className="font-semibold text-xs text-primary block">
+                    Engine State
+                  </span>
+                  <span className="text-[11px] text-on-surface-variant capitalize">
+                    {engine.status}
+                  </span>
                 </div>
               </div>
-              <CheckCircle2 className="size-4 text-emerald-600" />
+              <CheckCircle2
+                className={`size-4 ${
+                  engine.status === "error" ? "text-amber-600" : "text-emerald-600"
+                }`}
+              />
             </div>
 
             <div className="p-4 rounded-xl bg-surface-container-low border border-border flex items-center justify-between">
               <div className="flex items-center gap-3">
                 <Database className="size-5 text-primary" />
                 <div>
-                  <span className="font-semibold text-xs text-primary block">HNSW Spatial Vector Store</span>
-                  <span className="text-[11px] text-on-surface-variant">68 MB • 14 Waypoint Embeddings</span>
+                  <span className="font-semibold text-xs text-primary block">
+                    Outbox Queue
+                  </span>
+                  <span className="text-[11px] text-on-surface-variant">
+                    {counts.pending} pending · {counts.conflicts} conflicted
+                  </span>
                 </div>
               </div>
-              {progress > 50 ? (
-                <CheckCircle2 className="size-4 text-emerald-600" />
+              {counts.conflicts > 0 ? (
+                <Link
+                  href="/downloads/sync"
+                  className="text-[11px] font-bold text-amber-700 underline"
+                >
+                  Resolve
+                </Link>
               ) : (
-                <RefreshCw className="size-4 text-amber-600 animate-spin" />
+                <CheckCircle2 className="size-4 text-emerald-600" />
               )}
             </div>
 
             <div className="p-4 rounded-xl bg-surface-container-low border border-border flex items-center justify-between">
               <div className="flex items-center gap-3">
-                <Volume2 className="size-5 text-primary" />
+                <HardDrive className="size-5 text-primary" />
                 <div>
-                  <span className="font-semibold text-xs text-primary block">Bilingual Audio Clips</span>
-                  <span className="text-[11px] text-on-surface-variant">69 MB • Kokoro-TTS 140 Clips</span>
+                  <span className="font-semibold text-xs text-primary block">
+                    Browser Storage
+                  </span>
+                  <span className="text-[11px] text-on-surface-variant">{storage}</span>
                 </div>
               </div>
-              {progress >= 90 ? (
-                <CheckCircle2 className="size-4 text-emerald-600" />
-              ) : (
-                <span className="font-mono text-xs text-on-surface-variant">Staging...</span>
-              )}
+              <ShieldCheck className="size-4 text-emerald-600" />
             </div>
           </div>
+
+          <p className="text-[11px] text-on-surface-variant border-t border-border pt-4">
+            This app has no large binary downloads (no map tiles, model weights, or audio
+            bundles). Offline readiness means your records are mirrored in IndexedDB — see the
+            Downloads Hub to mark trips offline-ready.
+          </p>
         </div>
       </div>
     </div>

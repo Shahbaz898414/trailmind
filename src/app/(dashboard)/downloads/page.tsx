@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -22,25 +22,53 @@ import {
   Zap,
 } from "lucide-react";
 
-import type { OfflinePackDetail } from "@/data/offline";
 import { useAuth } from "@/components/auth/auth-provider";
 import { useAsyncResource } from "@/hooks/use-async-resource";
 import { flushSyncQueue } from "@/lib/offline/sync-engine";
 import { formatBytes, getStorageEstimate } from "@/lib/offline/storage-manager";
-import { listTrips, type TripRecord } from "@/services/trips";
+import {
+  getDeviceModelState,
+  subscribeDeviceModelState,
+} from "@/lib/ai/hybrid-model";
+import {
+  listTrips,
+  updateTrip,
+  type TripRecord,
+} from "@/services/trips";
+
+type Pack = {
+  tripId: string;
+  name: string;
+  region: string;
+  sizeMb: number;
+  status: "ready" | "downloading" | "sync_required" | "not_downloaded";
+  version: string;
+  lastUpdated: string;
+  offlineReady: boolean;
+};
+
+const IDLE_MODEL_STATE = { status: "idle" as const };
 
 export default function DownloadsPage() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
 
-  const tripsKey = uid ? `downloads-trips:${uid}` : null;
+  const [reloadKey, setReloadKey] = useState(0);
+  const [packActionError, setPackActionError] = useState<string | null>(null);
+  const [busyTripId, setBusyTripId] = useState<string | null>(null);
+  const deviceModel = useSyncExternalStore(
+    subscribeDeviceModelState,
+    getDeviceModelState,
+    () => IDLE_MODEL_STATE
+  );
+
+  const tripsKey = uid ? `downloads-trips:${uid}:${reloadKey}` : null;
   const { data: dbTrips } = useAsyncResource<TripRecord[]>(tripsKey, async () => {
     if (!uid) return [];
     const page = await listTrips(uid, { pageSize: 50 });
     return page.items;
   });
 
-  const [localPacks, setLocalPacks] = useState<OfflinePackDetail[] | null>(null);
   const [isSyncing, setIsSyncing] = useState(false);
   const [syncLabel, setSyncLabel] = useState("Sync All Trips Now");
   const [storageMetrics, setStorageMetrics] = useState<{
@@ -78,30 +106,25 @@ export default function DownloadsPage() {
     };
   }, []);
 
-  const basePacks: OfflinePackDetail[] = (dbTrips ?? []).map((t) => ({
-    id: `pack-${t.id}`,
+  const basePacks: Pack[] = (dbTrips ?? []).map((t) => ({
+    tripId: t.id,
     name: t.title,
     region: t.region || t.destination,
-    category: "Topo Maps",
-    sizeMb: t.offlineSizeMb || 120,
+    sizeMb: t.offlineSizeMb,
     status:
       t.offlineStatus === "downloaded"
         ? "ready"
         : t.offlineStatus === "downloading"
         ? "downloading"
+        : t.offlineStatus === "sync_required"
+        ? "sync_required"
         : "not_downloaded",
     version: `v${t.version}.0`,
     lastUpdated: t.updatedAt.slice(0, 10),
-    checksum: "IndexedDB-Synced",
-    components: {
-      topoMaps: true,
-      aiWeights: true,
-      vectorDb: true,
-      audioPhrases: true,
-    },
+    offlineReady: t.offlineReady,
   }));
 
-  const packs = localPacks ?? basePacks;
+  const packs = basePacks;
 
   const handleSyncAll = async () => {
     setIsSyncing(true);
@@ -116,7 +139,7 @@ export default function DownloadsPage() {
             : "All Packages Synchronized"
         );
       } else {
-        setSyncLabel("All Packages Synchronized");
+        setSyncLabel("Sign in to sync");
       }
     } catch {
       setSyncLabel("Offline — Queued for Reconnect");
@@ -128,27 +151,42 @@ export default function DownloadsPage() {
     }
   };
 
-  const handleDownload = (id: string) => {
-    setLocalPacks(
-      packs.map((p) => (p.id === id ? { ...p, status: "downloading" } : p))
-    );
-    setTimeout(() => {
-      setLocalPacks((prev) =>
-        (prev ?? packs).map((p) =>
-          p.id === id
-            ? { ...p, status: "ready", lastUpdated: "Just now", checksum: "8f4a19b2c3d4" }
-            : p
-        )
+  /**
+   * "Download pack" is real: it flips the trip's `offlineStatus` to
+   * `downloaded` in Firestore (and the Dexie mirror), which is what the
+   * rest of the app reads for offline readiness. There is no large binary
+   * bundle — the mirrored trip data itself is what stays available offline.
+   */
+  const handleDownload = async (tripId: string) => {
+    if (!uid || busyTripId) return;
+    setBusyTripId(tripId);
+    setPackActionError(null);
+    try {
+      await updateTrip(uid, tripId, { offlineStatus: "downloaded" });
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setPackActionError(
+        err instanceof Error ? err.message : "Could not mark the trip offline-ready."
       );
-    }, 1600);
+    } finally {
+      setBusyTripId(null);
+    }
   };
 
-  const handleDelete = (id: string) => {
-    setLocalPacks(
-      packs.map((p) =>
-        p.id === id ? { ...p, status: "not_downloaded", lastUpdated: "Not cached" } : p
-      )
-    );
+  const handleDelete = async (tripId: string) => {
+    if (!uid || busyTripId) return;
+    setBusyTripId(tripId);
+    setPackActionError(null);
+    try {
+      await updateTrip(uid, tripId, { offlineStatus: "not_downloaded" });
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setPackActionError(
+        err instanceof Error ? err.message : "Could not update the trip."
+      );
+    } finally {
+      setBusyTripId(null);
+    }
   };
 
   return (
@@ -160,15 +198,16 @@ export default function DownloadsPage() {
             <div className="flex items-center gap-2">
               <span className="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
                 <span className="size-1.5 rounded-full bg-primary animate-pulse" />
-                Zero-Connectivity Protocol Active
+                Offline-first storage
               </span>
-              <span className="text-xs text-on-surface-variant font-mono">• SECURE STORAGE V4.2</span>
+              <span className="text-xs text-on-surface-variant font-mono">• TRIP MIRROR</span>
             </div>
             <h1 className="font-heading text-3xl sm:text-4xl font-bold text-primary tracking-tight">
               Offline Downloads & Storage Telemetry
             </h1>
             <p className="text-sm text-on-surface-variant leading-relaxed">
-              Manage downloaded expedition packs, edge neural weights, and verify 100% offline travel autonomy before departing cell tower coverage.
+              See which trips are mirrored on this device, mark them offline-ready, and flush
+              the pending sync queue before you leave coverage.
             </p>
           </div>
 
@@ -234,10 +273,10 @@ export default function DownloadsPage() {
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-xs text-on-surface-variant uppercase font-mono font-semibold">
-                  1:25k Topo Contours
+                  Offline-Ready Trips
                 </span>
                 <span className="font-heading text-xl font-bold text-primary block mt-1">
-                  2.8 GB Staged
+                  {packs.filter((p) => p.status === "ready").length} / {packs.length}
                 </span>
               </div>
               <div className="size-10 rounded-xl bg-secondary-fixed flex items-center justify-center text-primary">
@@ -245,7 +284,7 @@ export default function DownloadsPage() {
               </div>
             </div>
             <div className="text-xs text-on-surface-variant pt-2 border-t border-border/50 font-mono">
-              <span>DEM Elevation Rasters Ready</span>
+              <span>Mirrored in IndexedDB</span>
             </div>
           </div>
 
@@ -253,10 +292,18 @@ export default function DownloadsPage() {
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-xs text-on-surface-variant uppercase font-mono font-semibold">
-                  Neural Model Weights
+                  On-Device AI Model
                 </span>
                 <span className="font-heading text-xl font-bold text-primary block mt-1">
-                  Gemma-2B INT4
+                  {deviceModel.status === "ready"
+                    ? "Ready"
+                    : deviceModel.status === "initializing"
+                    ? `Loading ${Math.round(deviceModel.progress * 100)}%`
+                    : deviceModel.status === "unsupported"
+                    ? "Not supported"
+                    : deviceModel.status === "error"
+                    ? "Failed"
+                    : "Not started"}
                 </span>
               </div>
               <div className="size-10 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
@@ -264,7 +311,11 @@ export default function DownloadsPage() {
               </div>
             </div>
             <div className="text-xs text-on-surface-variant pt-2 border-t border-border/50 font-mono">
-              <span className="text-emerald-700 font-bold">WebGPU Initialized (0ms)</span>
+              <span>
+                {deviceModel.status === "ready"
+                  ? "Available for on-device inference"
+                  : "Used only when the browser exposes the Prompt API"}
+              </span>
             </div>
           </div>
 
@@ -272,10 +323,10 @@ export default function DownloadsPage() {
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-xs text-on-surface-variant uppercase font-mono font-semibold">
-                  Vector Knowledge Base
+                  Pending Sync Queue
                 </span>
                 <span className="font-heading text-xl font-bold text-primary block mt-1">
-                  HNSW Cosine
+                  {packs.filter((p) => p.status === "sync_required").length} trip(s)
                 </span>
               </div>
               <div className="size-10 rounded-xl bg-tertiary-fixed flex items-center justify-center text-primary">
@@ -283,7 +334,7 @@ export default function DownloadsPage() {
               </div>
             </div>
             <div className="text-xs text-on-surface-variant pt-2 border-t border-border/50 font-mono">
-              <span>14 Waypoint Embeddings</span>
+              <span>Trips flagged for re-sync after conflicts</span>
             </div>
           </div>
         </div>
@@ -295,20 +346,31 @@ export default function DownloadsPage() {
               Expedition Data Packages ({packs.length})
             </h2>
             <span className="text-xs text-on-surface-variant font-mono">
-              Cryptographic Checksum Audit (SHA-256)
+              Trip records mirrored from Firestore
             </span>
           </div>
 
           <div className="flex flex-col gap-4">
+            {packActionError && (
+              <p className="text-xs text-error font-semibold">{packActionError}</p>
+            )}
+            {!packs.length && (
+              <div className="bg-white rounded-2xl border border-border p-8 text-center">
+                <p className="text-sm font-semibold text-primary">No trips yet</p>
+                <p className="text-xs text-on-surface-variant mt-1">
+                  Create a trip first — each trip becomes an offline package here.
+                </p>
+              </div>
+            )}
             {packs.map((pack) => (
               <div
-                key={pack.id}
+                key={pack.tripId}
                 className="bg-white rounded-2xl border border-border p-6 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-5 hover:shadow-md transition-shadow"
               >
                 <div className="flex flex-col gap-2 max-w-xl">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="px-2.5 py-0.5 rounded-full bg-surface-container text-primary font-bold text-xs">
-                      {pack.sizeMb} MB
+                      {pack.sizeMb > 0 ? `${pack.sizeMb} MB` : "Size not set"}
                     </span>
                     <span className="text-xs font-mono text-on-surface-variant">
                       {pack.region}
@@ -320,7 +382,12 @@ export default function DownloadsPage() {
                     )}
                     {pack.status === "downloading" && (
                       <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold animate-pulse">
-                        Downloading 72%
+                        Mirroring…
+                      </span>
+                    )}
+                    {pack.status === "sync_required" && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold">
+                        Sync required
                       </span>
                     )}
                   </div>
@@ -334,19 +401,17 @@ export default function DownloadsPage() {
                     <span>Updated: {pack.lastUpdated}</span>
                   </div>
 
-                  {/* Components checklist */}
+                  {/* What's actually mirrored */}
                   <div className="flex flex-wrap items-center gap-3 text-xs text-on-surface-variant pt-1">
-                    <span className={`flex items-center gap-1 ${pack.components.topoMaps ? "text-emerald-700 font-semibold" : "opacity-40"}`}>
-                      <CheckCircle2 className="size-3" /> Topo Maps
+                    <span className="flex items-center gap-1 text-emerald-700 font-semibold">
+                      <CheckCircle2 className="size-3" /> Trip record
                     </span>
-                    <span className={`flex items-center gap-1 ${pack.components.aiWeights ? "text-emerald-700 font-semibold" : "opacity-40"}`}>
-                      <CheckCircle2 className="size-3" /> AI Weights
-                    </span>
-                    <span className={`flex items-center gap-1 ${pack.components.vectorDb ? "text-emerald-700 font-semibold" : "opacity-40"}`}>
-                      <CheckCircle2 className="size-3" /> Vector DB
-                    </span>
-                    <span className={`flex items-center gap-1 ${pack.components.audioPhrases ? "text-emerald-700 font-semibold" : "opacity-40"}`}>
-                      <CheckCircle2 className="size-3" /> Audio Phrases
+                    <span
+                      className={`flex items-center gap-1 ${
+                        pack.offlineReady ? "text-emerald-700 font-semibold" : "opacity-40"
+                      }`}
+                    >
+                      <CheckCircle2 className="size-3" /> Marked offline-ready
                     </span>
                   </div>
                 </div>
@@ -363,9 +428,10 @@ export default function DownloadsPage() {
                       </Link>
                       <button
                         type="button"
-                        onClick={() => handleDelete(pack.id)}
-                        className="p-2 rounded-lg text-on-surface-variant hover:text-error hover:bg-red-50 transition-colors"
-                        title="Remove Pack"
+                        onClick={() => handleDelete(pack.tripId)}
+                        disabled={busyTripId !== null}
+                        className="p-2 rounded-lg text-on-surface-variant hover:text-error hover:bg-red-50 transition-colors disabled:opacity-50"
+                        title="Remove offline copy"
                       >
                         <Trash2 className="size-4" />
                       </button>
@@ -380,8 +446,9 @@ export default function DownloadsPage() {
                   ) : (
                     <button
                       type="button"
-                      onClick={() => handleDownload(pack.id)}
-                      className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm"
+                      onClick={() => handleDownload(pack.tripId)}
+                      disabled={busyTripId !== null}
+                      className="px-4 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm disabled:opacity-60"
                     >
                       <Download className="size-3.5" />
                       <span>Download Pack</span>

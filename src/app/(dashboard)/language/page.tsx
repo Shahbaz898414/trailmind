@@ -55,15 +55,21 @@ export default function LanguagePage() {
   const [activeTab, setActiveTab] = useState<"console" | "phrasebook">("console");
   const [selectedCategory, setSelectedCategory] = useState<string>("All");
 
-  // Translation console state
-  const [englishInput, setEnglishInput] = useState("Please take me to Ryokan Motonaga in Higashiyama near Ishibei-koji.");
+  // Translation console state — starts empty: nothing is shown as
+  // translated until a real inference (or a saved phrasebook card) produced it.
+  const [englishInput, setEnglishInput] = useState(
+    "Please take me to Ryokan Motonaga in Higashiyama near Ishibei-koji."
+  );
   const [translatedOutput, setTranslatedOutput] = useState({
-    kanji: "東山の石塀小路近くの「元奈古旅館」までお願いします。",
-    furigana: "ひがしやま の いしべいこうじ ちかく の もとなご りょかん まで おねがいします。",
-    romaji: "Higashiyama no Ishibei-kōji chikaku no 'Motonaga Ryokan' made onegaishimasu.",
+    kanji: "",
+    furigana: "",
+    romaji: "",
   });
+  const [translateError, setTranslateError] = useState<string | null>(null);
   const [translating, setTranslating] = useState(false);
-  const [inferenceSource, setInferenceSource] = useState<AiSource | "local-dictionary">("local-dictionary");
+  const [inferenceSource, setInferenceSource] = useState<
+    AiSource | "local-dictionary" | null
+  >(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
 
@@ -80,6 +86,9 @@ export default function LanguagePage() {
     const query = englishInput.trim();
     if (!query || translating) return;
     setTranslating(true);
+    setTranslateError(null);
+
+    // 1) Real hybrid inference — on-device or cloud, source reported honestly.
     try {
       const res = await runCapability("phrase-assist", {
         intent: query,
@@ -90,57 +99,54 @@ export default function LanguagePage() {
       if (first) {
         setTranslatedOutput({
           kanji: first.phrase,
-          furigana: first.usageNote || first.pronunciation,
-          romaji: first.pronunciation,
+          furigana: first.usageNote || first.pronunciation || "",
+          romaji: first.pronunciation || "",
         });
         setInferenceSource(res.source);
         setTranslating(false);
         return;
       }
     } catch {
-      // Fallback to local dictionary when Firebase AI Logic / Chrome Prompt API is unavailable
+      // Backend unavailable/offline — fall through to the saved phrasebook.
     }
 
+    // 2) Saved phrasebook: an exact or close match against the user's cards.
     const qLower = query.toLowerCase();
-    const matched = allPhrases.find(
-      (p) =>
-        p.english.toLowerCase().includes(qLower) ||
-        qLower.split(/\s+/).some((w) => w.length > 3 && p.english.toLowerCase().includes(w))
-    );
+    const matched =
+      allPhrases.find((p) => p.english.trim().toLowerCase() === qLower) ??
+      allPhrases.find((p) =>
+        qLower
+          .split(/\s+/)
+          .some((w) => w.length > 4 && p.english.toLowerCase().includes(w))
+      );
+
     if (matched) {
       setTranslatedOutput({
         kanji: matched.japaneseKanji,
-        furigana: matched.japaneseFurigana,
+        furigana: matched.japaneseFurigana || matched.romaji,
         romaji: matched.romaji,
       });
-    } else if (qLower.includes("water")) {
-      setTranslatedOutput({
-        kanji: "近くに飲める湧き水はありますか？",
-        furigana: "ちかく に のめる わきみず は あります か？",
-        romaji: "Chikaku ni nomeru wakimizu wa arimasu ka?",
-      });
-    } else if (qLower.includes("bill") || qLower.includes("check")) {
-      setTranslatedOutput({
-        kanji: "お会計をお願いします。",
-        furigana: "おかいけい を おねがいします。",
-        romaji: "O-kaikei o onegaishimasu.",
-      });
-    } else {
-      setTranslatedOutput({
-        kanji: "東山の石塀小路近くの「元奈古旅館」までお願いします。",
-        furigana: "ひがしやま の いしべいこうじ ちかく の もとなご りょかん まで おねがいします。",
-        romaji: "Higashiyama no Ishibei-kōji chikaku no 'Motonaga Ryokan' made onegaishimasu.",
-      });
+      setInferenceSource("local-dictionary");
+      setTranslating(false);
+      return;
     }
-    setInferenceSource("local-dictionary");
+
+    // 3) Honest failure — a translation is never invented.
+    setTranslatedOutput({ kanji: "", furigana: "", romaji: "" });
+    setInferenceSource(null);
+    setTranslateError(
+      "No translation available. The AI backend is unreachable or not configured, and this prompt isn't in your saved phrasebook."
+    );
     setTranslating(false);
   };
 
-  const handlePlayAudio = () => {
+  const handlePlayAudio = (text?: string) => {
+    const speech = text ?? translatedOutput.kanji;
+    if (!speech) return;
     setIsPlayingAudio(true);
     if (typeof window !== "undefined" && "speechSynthesis" in window) {
       window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(translatedOutput.kanji);
+      const utterance = new SpeechSynthesisUtterance(speech);
       utterance.lang = "ja-JP";
       utterance.onend = () => setIsPlayingAudio(false);
       utterance.onerror = () => setIsPlayingAudio(false);
@@ -150,6 +156,7 @@ export default function LanguagePage() {
   };
 
   const handleCopy = () => {
+    if (!translatedOutput.kanji) return;
     navigator.clipboard?.writeText(translatedOutput.kanji);
     setIsCopied(true);
     setTimeout(() => setIsCopied(false), 1500);
@@ -176,7 +183,7 @@ export default function LanguagePage() {
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold shadow-sm">
               <Zap className="size-3.5 text-primary" />
-              <span>100% Offline Neural Voice & Furigana</span>
+              <span>Furigana Cards + Browser Voice (ja-JP)</span>
             </span>
             <Link
               href="/language/phrases"
@@ -252,10 +259,12 @@ export default function LanguagePage() {
                   <div className="flex items-center justify-between pt-1">
                     <span className="text-[11px] font-mono text-on-surface-variant">
                       {inferenceSource === "on_device"
-                        ? "Chrome Prompt API (On-Device)"
+                        ? "Source: On-device model (Chrome Prompt API)"
                         : inferenceSource === "in_cloud"
-                        ? "Firebase AI Logic (Gemini)"
-                        : "Offline Phrasebook Engine"}
+                        ? "Source: Firebase AI Logic (Gemini)"
+                        : inferenceSource === "local-dictionary"
+                        ? "Source: Saved phrasebook card (offline)"
+                        : "Source: Not run yet"}
                     </span>
                     <button
                       type="button"
@@ -283,7 +292,7 @@ export default function LanguagePage() {
                       </button>
                       <button
                         type="button"
-                        onClick={handlePlayAudio}
+                        onClick={() => handlePlayAudio()}
                         className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition-all ${
                           isPlayingAudio
                             ? "bg-emerald-500 text-white animate-pulse"
@@ -291,23 +300,38 @@ export default function LanguagePage() {
                         }`}
                       >
                         <Volume2 className="size-3.5" />
-                        <span>{isPlayingAudio ? "Playing 100% Neural Voice" : "Audio Playback"}</span>
+                        <span>{isPlayingAudio ? "Playing…" : "Audio Playback"}</span>
                       </button>
                     </div>
                   </div>
 
                   {/* Phonetic Furigana Subtitle */}
-                  <div className="flex flex-col gap-1.5">
-                    <p className="text-xs text-emerald-200/90 font-mono tracking-wide">
-                      {translatedOutput.furigana}
-                    </p>
-                    <h2 className="font-heading text-2xl sm:text-3xl font-bold text-white tracking-wide leading-relaxed">
-                      {translatedOutput.kanji}
-                    </h2>
-                    <p className="text-xs text-white/70 font-mono mt-1">
-                      {translatedOutput.romaji}
-                    </p>
-                  </div>
+                  {translatedOutput.kanji ? (
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-xs text-emerald-200/90 font-mono tracking-wide">
+                        {translatedOutput.furigana}
+                      </p>
+                      <h2 className="font-heading text-2xl sm:text-3xl font-bold text-white tracking-wide leading-relaxed">
+                        {translatedOutput.kanji}
+                      </h2>
+                      <p className="text-xs text-white/70 font-mono mt-1">
+                        {translatedOutput.romaji}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <p className="text-xs text-white/50 font-mono tracking-wide">
+                        {translateError
+                          ? "No result"
+                          : "No translation yet — press Translate to run inference."}
+                      </p>
+                      {translateError && (
+                        <p className="text-xs text-amber-300 leading-relaxed">
+                          {translateError}
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -330,6 +354,8 @@ export default function LanguagePage() {
                           furigana: p.japaneseFurigana,
                           romaji: p.romaji,
                         });
+                        setTranslateError(null);
+                        setInferenceSource("local-dictionary");
                       }}
                       className="p-3 rounded-xl bg-surface-container-low hover:bg-surface-container text-left border border-border text-xs transition-colors flex flex-col gap-1 group cursor-pointer"
                     >
@@ -398,12 +424,12 @@ export default function LanguagePage() {
 
                   <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs">
                     <span className="text-[11px] font-mono text-emerald-800 font-semibold flex items-center gap-1">
-                      <CheckCircle2 className="size-3 text-emerald-600" /> Kokoro Audio Ready
+                      <CheckCircle2 className="size-3 text-emerald-600" /> Browser Voice (ja-JP)
                     </span>
 
                     <button
                       type="button"
-                      onClick={handlePlayAudio}
+                      onClick={() => handlePlayAudio(phrase.japaneseKanji)}
                       className="px-3 py-1.5 rounded-lg bg-surface-container hover:bg-primary hover:text-white text-primary font-semibold text-xs transition-colors flex items-center gap-1.5"
                     >
                       <Volume2 className="size-3.5" />

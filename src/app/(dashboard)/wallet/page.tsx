@@ -37,13 +37,16 @@ export default function WalletPage() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
 
-  const [localDocs, setLocalDocs] = useState<TravelDocumentItem[] | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>("All");
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isLocked, setIsLocked] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Load from Dexie offline mirror or Firestore if authenticated
-  const docsKey = uid ? `docs:${uid}` : null;
+  const docsKey = uid ? `docs:${uid}:${reloadKey}` : null;
   const { data: dbDocs } = useAsyncResource<TravelDocumentRecord[]>(docsKey, async () => {
     if (!uid) return [];
     const res = await listDocuments(uid, { pageSize: 50 });
@@ -60,7 +63,7 @@ export default function WalletPage() {
     image: d.image ?? undefined,
   }));
 
-  const documents = localDocs ?? baseDocuments;
+  const documents: TravelDocumentItem[] = baseDocuments;
 
   // New Document Modal Form
   const [docCategory, setDocCategory] = useState<TravelDocumentItem["category"]>("Transport");
@@ -76,60 +79,58 @@ export default function WalletPage() {
     return doc.category.toLowerCase().includes(activeCategory.toLowerCase());
   });
 
-  const handleAddDocument = (e: React.FormEvent) => {
+  const handleAddDocument = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!docTitle.trim()) return;
+    if (!docTitle.trim() || saving) return;
 
-    const newDoc: TravelDocumentItem = {
-      id: `doc-${Date.now()}`,
-      category: docCategory,
-      title: docTitle,
-      referenceCode: docRef || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
-      issuer: docIssuer || "Verified Provider",
-      carrierOrHotel: docIssuer || "Expedition Service",
-      validDates: docDates,
-      encryptionStatus: "AES-256 Encrypted (On-Device)",
-      barcodeType: "Aztec Code",
-      barcodeValue: `TM-${docTitle.toUpperCase()}-VERIFIED`,
-      status: "active",
-      details: {
-        "Status": "Confirmed",
-        "Storage": "Local Encrypted Enclave",
-      },
-      notes: "Added to offline vault.",
-    };
+    if (!uid) {
+      setMutationError("Sign in to add a travel document.");
+      return;
+    }
 
-    setLocalDocs([newDoc, ...documents]);
-
-    if (uid) {
-      void createDocumentMetadata(uid, {
+    setSaving(true);
+    setMutationError(null);
+    try {
+      await createDocumentMetadata(uid, {
         category: docCategory,
         title: docTitle,
         referenceCode: docRef || `REF-${Math.floor(100000 + Math.random() * 900000)}`,
-        issuer: docIssuer || "Verified Provider",
-        carrierOrHotel: docIssuer || "Expedition Service",
+        issuer: docIssuer,
+        carrierOrHotel: docIssuer,
         validDates: docDates,
-        encryptionStatus: "AES-256 Encrypted (On-Device)",
         barcodeType: "QR-Code",
-        barcodeValue: `TM-${docTitle.toUpperCase()}-VERIFIED`,
+        barcodeValue: `TM-${docTitle.toUpperCase()}`,
         status: "active",
         details: { Status: "Confirmed" },
-        notes: "Added to offline vault.",
-      }).catch((err) => console.warn("[TrailMind] createDocumentMetadata failed:", err));
+        notes: "Added to wallet.",
+      });
+      setIsModalOpen(false);
+      setDocTitle("");
+      setDocRef("");
+      setDocIssuer("");
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setMutationError(
+        err instanceof Error ? err.message : "Could not save the document."
+      );
+    } finally {
+      setSaving(false);
     }
-
-    setIsModalOpen(false);
-    setDocTitle("");
-    setDocRef("");
-    setDocIssuer("");
   };
 
-  const handleDelete = (id: string) => {
-    setLocalDocs(documents.filter((d) => d.id !== id));
-    if (uid) {
-      void deleteDocument(uid, id).catch((err) =>
-        console.warn("[TrailMind] deleteDocument failed:", err)
+  const handleDelete = async (id: string) => {
+    if (!uid || deletingId) return;
+    setDeletingId(id);
+    setMutationError(null);
+    try {
+      await deleteDocument(uid, id);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setMutationError(
+        err instanceof Error ? err.message : "Could not delete the document."
       );
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -144,14 +145,15 @@ export default function WalletPage() {
                 <Lock className="size-3" /> Encrypted Vault
               </span>
               <span className="text-xs text-on-surface-variant font-mono">
-                • Hardware Enclave Tier-4
+                • Owner-only security rules
               </span>
             </div>
             <h1 className="font-heading text-3xl sm:text-4xl font-bold text-primary tracking-tight">
               Travel Wallet
             </h1>
             <p className="text-sm text-on-surface-variant max-w-2xl leading-relaxed">
-              AES-256 Encrypted on-device vault with instant offline QR & barcode display. Operates with zero network dependency.
+              Passes and tickets are saved to your owner-only Firestore vault and mirrored to this
+              device, so they stay readable offline.
             </p>
           </div>
 
@@ -198,7 +200,7 @@ export default function WalletPage() {
             </div>
             <div className="text-xs text-on-surface-variant flex justify-between border-t border-border/50 pt-2 font-mono">
               <span>Active: {documents.filter((d) => d.status === "active").length}</span>
-              <span className="text-emerald-700 font-bold">100% Offline</span>
+              <span className="text-emerald-700 font-bold">Offline mirror</span>
             </div>
           </div>
 
@@ -209,7 +211,7 @@ export default function WalletPage() {
                   CIPHER STANDARD
                 </span>
                 <span className="font-heading text-xl font-bold text-primary block mt-1">
-                  AES-256-GCM
+                  TLS + At-Rest
                 </span>
               </div>
               <div className="size-10 rounded-xl bg-primary-fixed flex items-center justify-center text-primary">
@@ -217,8 +219,8 @@ export default function WalletPage() {
               </div>
             </div>
             <div className="text-xs text-on-surface-variant flex justify-between border-t border-border/50 pt-2 font-mono">
-              <span>On-Chip Key</span>
-              <span className="text-primary font-bold">Hardware Enclave</span>
+              <span>Access</span>
+              <span className="text-primary font-bold">Owner-only rules</span>
             </div>
           </div>
 
@@ -276,7 +278,8 @@ export default function WalletPage() {
                 Field Medical Directives & Embassy Dispatch
               </h3>
               <p className="text-xs text-red-900/80">
-                Blood Type O+ and severe peanut allergy kanji cards staged for immediate offline access.
+                Medical directives and emergency contacts stored in your wallet stay available from
+                the offline store when the network is down.
               </p>
             </div>
           </div>
@@ -307,6 +310,19 @@ export default function WalletPage() {
         </div>
 
         {/* Document Cards Grid */}
+        {mutationError && (
+          <p className="text-xs text-error font-semibold">{mutationError}</p>
+        )}
+        {!filteredDocs.length && (
+          <div className="bg-white rounded-2xl border border-border p-8 text-center">
+            <p className="text-sm font-semibold text-primary">
+              {activeCategory === "All" ? "No documents yet" : `No ${activeCategory} documents`}
+            </p>
+            <p className="text-xs text-on-surface-variant mt-1">
+              Add a pass or ticket to keep it in your wallet.
+            </p>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {filteredDocs.map((doc) => (
             <div
@@ -356,7 +372,8 @@ export default function WalletPage() {
                   <button
                     type="button"
                     onClick={() => handleDelete(doc.id)}
-                    className="p-1.5 rounded-lg text-on-surface-variant hover:text-error transition-colors"
+                    disabled={deletingId !== null}
+                    className="p-1.5 rounded-lg text-on-surface-variant hover:text-error transition-colors disabled:opacity-50"
                     title="Remove Document"
                   >
                     <Trash2 className="size-4" />
@@ -383,7 +400,7 @@ export default function WalletPage() {
             <div className="flex items-center justify-between border-b border-border pb-3">
               <div>
                 <span className="text-[10px] font-mono uppercase text-secondary font-bold">
-                  AES-256 VAULT ENTRY
+                  VAULT ENTRY
                 </span>
                 <h3 className="font-heading text-xl font-bold text-primary">
                   Add Travel Document / Pass
@@ -463,8 +480,15 @@ export default function WalletPage() {
 
               <div className="p-3 rounded-lg bg-surface-container-low text-xs text-on-surface-variant flex items-center gap-2">
                 <ShieldCheck className="size-4 text-emerald-600 shrink-0" />
-                <span>Zero cloud transmission. Document is written to local IndexedDB with AES-256-GCM.</span>
+                <span>
+                  Document metadata is saved to your Firestore vault (owner-only rules) and
+                  mirrored to this device&apos;s offline store.
+                </span>
               </div>
+
+              {mutationError && (
+                <p className="text-xs text-error font-semibold leading-relaxed">{mutationError}</p>
+              )}
 
               <div className="flex items-center justify-between pt-3 border-t border-border mt-2">
                 <button
@@ -476,9 +500,10 @@ export default function WalletPage() {
                 </button>
                 <button
                   type="submit"
-                  className="px-6 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-md cursor-pointer"
+                  disabled={saving}
+                  className="px-6 py-2 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-md cursor-pointer disabled:opacity-60"
                 >
-                  Encrypt & Save Pass
+                  {saving ? "Saving…" : "Save Pass"}
                 </button>
               </div>
             </form>

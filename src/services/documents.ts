@@ -84,8 +84,8 @@ export const travelDocumentSchema = z.object({
   departureStation: z.string().max(100).nullish(),
   arrivalStation: z.string().max(100).nullish(),
   encryptionStatus: z
-    .enum(["AES-256 Encrypted (On-Device)", "Hardware Key Bound"])
-    .default("AES-256 Encrypted (On-Device)"),
+    .enum(["Encrypted in transit & at rest", "Owner-only access"])
+    .default("Encrypted in transit & at rest"),
   barcodeType: z
     .enum(["Aztec Code", "QR-Code", "PDF417"])
     .default("QR-Code"),

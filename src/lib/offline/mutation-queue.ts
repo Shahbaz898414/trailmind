@@ -140,7 +140,19 @@ export async function resolveMutation(
     await db.syncQueue.delete(id);
     return;
   }
-  await db.syncQueue.put({ ...op, lastError: undefined, attempts: 0 });
+  // "retry" = the user explicitly chose their local version (last-writer-wins).
+  // The base markers must go too: leaving them would make the engine re-run
+  // the same base check on the next pass and flag the identical conflict
+  // forever, so the local change could never apply. Without a base, the next
+  // flush applies the queued payload unconditionally — which is exactly what
+  // the user just asked for.
+  await db.syncQueue.put({
+    ...op,
+    lastError: undefined,
+    attempts: 0,
+    baseVersion: undefined,
+    baseUpdatedAt: undefined,
+  });
 }
 
 /** Queue counters for status UI. */

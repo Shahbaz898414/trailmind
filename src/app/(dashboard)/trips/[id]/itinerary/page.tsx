@@ -71,6 +71,10 @@ export interface ItineraryDay {
   activities: ItineraryActivity[];
 }
 
+/** Fallback day-1 when a trip has no start date — fixed at module load. */
+const TODAY_START_MS = new Date().setHours(0, 0, 0, 0);
+const TODAY_ISO = new Date(TODAY_START_MS).toISOString().slice(0, 10);
+
 export default function TripItineraryPage({
   params,
 }: {
@@ -86,14 +90,19 @@ export default function TripItineraryPage({
     return getTrip(uid, resolvedParams.id);
   });
 
-  const [localDays, setLocalDays] = useState<ItineraryDay[] | null>(null);
   const [selectedDayNumber, setSelectedDayNumber] = useState<number>(1);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isHudOpen, setIsHudOpen] = useState(false);
   const [isEmptyState, setIsEmptyState] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [savingActivity, setSavingActivity] = useState(false);
+  const [deletingActivityId, setDeletingActivityId] = useState<string | null>(null);
 
   // Load activities from offline Dexie / Firestore
-  const itineraryKey = uid ? `itinerary:${uid}:${resolvedParams.id}` : null;
+  const itineraryKey = uid
+    ? `itinerary:${uid}:${resolvedParams.id}:${reloadKey}`
+    : null;
   const { data: dbActivities } = useAsyncResource<ActivityRecord[]>(
     itineraryKey,
     async () => {
@@ -107,13 +116,13 @@ export default function TripItineraryPage({
     const totalDays = Math.max(trip?.durationDays ?? 1, 1);
     const startMs = trip?.startDate
       ? new Date(trip.startDate).getTime()
-      : new Date("2026-04-01").getTime();
+      : TODAY_START_MS;
     const daysMap = new Map<number, ItineraryDay>();
 
     for (let i = 1; i <= totalDays; i++) {
       const dateStr = Number.isFinite(startMs)
         ? new Date(startMs + (i - 1) * 86_400_000).toISOString().slice(0, 10)
-        : "2026-04-01";
+        : TODAY_ISO;
       daysMap.set(i, {
         dayNumber: i,
         date: dateStr,
@@ -133,7 +142,7 @@ export default function TripItineraryPage({
         if (!daysMap.has(act.day)) {
           daysMap.set(act.day, {
             dayNumber: act.day,
-            date: act.date || "2026-04-01",
+            date: act.date || TODAY_ISO,
             title: `Day ${act.day}`,
             theme: trip?.destination || "Expedition Day",
             weather: "Check local forecast",
@@ -166,7 +175,7 @@ export default function TripItineraryPage({
     return Array.from(daysMap.values()).sort((a, b) => a.dayNumber - b.dayNumber);
   }, [dbActivities, trip]);
 
-  const days = localDays ?? baseDays;
+  const days = baseDays;
 
   // Edit drawer state
   const [editingActivity, setEditingActivity] = useState<ItineraryActivity | null>(null);
@@ -198,103 +207,61 @@ export default function TripItineraryPage({
     setIsDrawerOpen(true);
   };
 
-  const handleSaveActivity = (e: React.FormEvent) => {
+  const handleSaveActivity = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formTitle.trim()) return;
-
-    if (editingActivity) {
-      // Update existing in local state
-      setLocalDays((prev) => {
-        const current = prev ?? baseDays;
-        return current.map((d) => {
-          if (d.dayNumber !== selectedDayNumber) return d;
-          return {
-            ...d,
-            activities: d.activities.map((a) =>
-              a.id === editingActivity.id
-                ? {
-                    ...a,
-                    title: formTitle,
-                    timeSlot: formTime,
-                    location: formLocation,
-                    category: formCategory,
-                    notes: formNotes,
-                  }
-                : a
-            ),
-          };
-        });
-      });
-
-      // Persist to backend / offline outbox if authenticated
-      if (uid) {
-        void updateActivity(uid, resolvedParams.id, editingActivity.id, {
-          title: formTitle,
-          timeSlot: formTime,
-          location: formLocation,
-          category: formCategory,
-          notes: formNotes,
-        }).catch((err) => console.warn("[TrailMind] updateActivity failed:", err));
-      }
-    } else {
-      // Add new
-      const newAct: ItineraryActivity = {
-        id: `act-${Date.now()}`,
-        title: formTitle,
-        timeSlot: formTime,
-        location: formLocation,
-        category: formCategory,
-        coordinates: "34.9982° N, 135.7818° E",
-        duration: "90 min",
-        elevation: "65m",
-        crowdLevel: "Low",
-        status: "confirmed",
-        description: formNotes || "Added to local on-device itinerary.",
-        notes: formNotes,
-      };
-      setLocalDays((prev) => {
-        const current = prev ?? baseDays;
-        return current.map((d) => {
-          if (d.dayNumber !== selectedDayNumber) return d;
-          return {
-            ...d,
-            activities: [...d.activities, newAct],
-          };
-        });
-      });
-
-      // Persist to backend / offline outbox if authenticated
-      if (uid) {
-        void createActivity(uid, resolvedParams.id, {
-          day: selectedDayNumber,
-          date: currentDay?.date || "2026-04-01",
-          title: formTitle,
-          timeSlot: formTime,
-          location: formLocation,
-          category: formCategory,
-          notes: formNotes,
-        }).catch((err) => console.warn("[TrailMind] createActivity failed:", err));
-      }
+    if (!formTitle.trim() || savingActivity) return;
+    if (!uid) {
+      setMutationError("Sign in to edit the itinerary.");
+      return;
     }
-    setIsDrawerOpen(false);
+
+    setSavingActivity(true);
+    setMutationError(null);
+    try {
+      if (editingActivity) {
+        await updateActivity(uid, resolvedParams.id, editingActivity.id, {
+          title: formTitle,
+          timeSlot: formTime,
+          location: formLocation,
+          category: formCategory,
+          notes: formNotes,
+        });
+      } else {
+        await createActivity(uid, resolvedParams.id, {
+          day: selectedDayNumber,
+          date: currentDay?.date || new Date().toISOString().slice(0, 10),
+          title: formTitle,
+          timeSlot: formTime,
+          location: formLocation,
+          category: formCategory,
+          description: formNotes,
+          notes: formNotes,
+        });
+      }
+      setReloadKey((k) => k + 1);
+      setIsDrawerOpen(false);
+    } catch (err) {
+      setMutationError(
+        err instanceof Error ? err.message : "Could not save the activity."
+      );
+    } finally {
+      setSavingActivity(false);
+    }
   };
 
-  const handleDeleteActivity = (actId: string) => {
-    setLocalDays((prev) => {
-      const current = prev ?? baseDays;
-      return current.map((d) => {
-        if (d.dayNumber !== selectedDayNumber) return d;
-        return {
-          ...d,
-          activities: d.activities.filter((a) => a.id !== actId),
-        };
-      });
-    });
-
-    if (uid) {
-      void deleteActivity(uid, resolvedParams.id, actId).catch((err) =>
-        console.warn("[TrailMind] deleteActivity failed:", err)
+  const handleDeleteActivity = async (actId: string) => {
+    if (!uid || deletingActivityId) return;
+    setDeletingActivityId(actId);
+    setMutationError(null);
+    try {
+      await deleteActivity(uid, resolvedParams.id, actId);
+      setReloadKey((k) => k + 1);
+    } catch (err) {
+      setMutationError(
+        err instanceof Error ? err.message : "Could not delete the activity."
       );
+    } finally {
+      setDeletingActivityId(null);
     }
   };
 
@@ -321,11 +288,11 @@ export default function TripItineraryPage({
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-primary font-bold text-xs">
                   <CheckCircle2 className="size-3.5 text-primary" />
-                  <span>100% Offline Cached</span>
+                  <span>{trip?.offlineReady ? "Offline-ready" : "Synced"}</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-emerald-200 text-xs backdrop-blur-md">
                   <Cpu className="size-3.5" />
-                  <span>Local Micro-Model Active</span>
+                  <span>{dbActivities?.length ?? 0} activities</span>
                 </span>
               </div>
             </div>
@@ -334,13 +301,14 @@ export default function TripItineraryPage({
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div className="flex flex-col gap-2">
                 <span className="font-mono text-xs uppercase tracking-widest text-emerald-300 font-semibold">
-                  AUTONOMOUS WAYPOINT TIMELINE
+                  WAYPOINT TIMELINE
                 </span>
                 <h1 className="font-heading text-3xl sm:text-4xl font-bold tracking-tight text-white">
                   {trip?.destination || "Expedition"} • {days.length}-Day Itinerary
                 </h1>
                 <p className="text-sm text-emerald-100/80 max-w-2xl leading-relaxed">
-                  Dual-constraint solver with solar ephemeris alignment, walking buffer buffers, and offline transit schedules.
+                  Day-by-day activities from your trip, editable here and mirrored to this
+                  device for offline access.
                 </p>
               </div>
 
@@ -389,7 +357,7 @@ export default function TripItineraryPage({
                 No Activities Scheduled Yet
               </h2>
               <p className="text-sm text-on-surface-variant max-w-md mt-2 leading-relaxed">
-                Trigger autonomous AI synthesis to compile all 12 days based on your terrain pacing directives and flight gates.
+                No activities on this day yet. Add a waypoint to start building the itinerary.
               </p>
             </div>
             <button
@@ -539,7 +507,12 @@ export default function TripItineraryPage({
                     {/* Card Actions */}
                     <div className="flex items-center justify-between pt-2 border-t border-border/50 text-xs">
                       <span className="text-[11px] font-mono text-emerald-800 flex items-center gap-1 font-semibold">
-                        <CheckCircle2 className="size-3 text-emerald-600" /> Confirmed Offline
+                        <CheckCircle2 className="size-3 text-emerald-600" />{" "}
+                        {act.status === "confirmed"
+                          ? "Confirmed"
+                          : act.status === "optimized"
+                          ? "Optimized"
+                          : "Contingency"}
                       </span>
 
                       <div className="flex items-center gap-2">
@@ -554,7 +527,8 @@ export default function TripItineraryPage({
                         <button
                           type="button"
                           onClick={() => handleDeleteActivity(act.id)}
-                          className="p-1.5 rounded-lg hover:bg-red-50 text-on-surface-variant hover:text-error transition-colors cursor-pointer"
+                          disabled={deletingActivityId !== null}
+                          className="p-1.5 rounded-lg hover:bg-red-50 text-on-surface-variant hover:text-error transition-colors cursor-pointer disabled:opacity-50"
                           title="Delete Activity"
                         >
                           <Trash2 className="size-4" />
@@ -671,8 +645,14 @@ export default function TripItineraryPage({
 
                 <div className="p-3 rounded-lg bg-surface-container-low border border-border text-xs text-on-surface-variant flex items-center gap-2">
                   <Sun className="size-4 text-amber-600 shrink-0" />
-                  <span>Solar Ephemeris will be locked automatically for Day {currentDay.dayNumber}.</span>
+                  <span>Saved to your trip&apos;s itinerary (day {currentDay.dayNumber}).</span>
                 </div>
+
+                {mutationError && (
+                  <p className="text-xs text-error font-semibold leading-relaxed">
+                    {mutationError}
+                  </p>
+                )}
               </form>
             </div>
 
@@ -687,9 +667,10 @@ export default function TripItineraryPage({
               <button
                 type="submit"
                 form="activity-form"
-                className="px-6 py-2.5 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-md cursor-pointer"
+                disabled={savingActivity}
+                className="px-6 py-2.5 rounded-lg bg-primary hover:bg-primary-container text-white text-xs font-bold shadow-md cursor-pointer disabled:opacity-60"
               >
-                Save Waypoint
+                {savingActivity ? "Saving…" : "Save Waypoint"}
               </button>
             </div>
           </div>
@@ -703,9 +684,9 @@ export default function TripItineraryPage({
             <div className="flex items-center justify-between border-b border-emerald-900/60 pb-3">
               <div className="flex items-center gap-2">
                 <Terminal className="size-5 text-emerald-400" />
-                <span className="font-bold text-sm text-white">AI Itinerary Synthesis HUD</span>
+                <span className="font-bold text-sm text-white">Itinerary Status</span>
                 <span className="px-2 py-0.5 rounded bg-emerald-950 text-emerald-400 text-[10px] border border-emerald-800">
-                  FP16 Quantized
+                  Live Data
                 </span>
               </div>
               <button
@@ -718,18 +699,39 @@ export default function TripItineraryPage({
             </div>
 
             <div className="flex flex-col gap-2 bg-black/40 p-4 rounded-xl border border-emerald-900/40 text-[11px] leading-relaxed max-h-72 overflow-y-auto">
-              <p className="text-emerald-400">&gt; [INIT] Dual-Inference engine handshake established.</p>
-              <p className="text-emerald-300">&gt; [MODEL] Local Gemma-2B INT4 weights mapped to Apple Neural Engine.</p>
-              <p className="text-emerald-300">&gt; [GEO] Bounding box loaded: 35.0116° N, 135.7681° E (Kyoto Basin Sector 04).</p>
-              <p className="text-amber-300">&gt; [SOLAR] Ephemeris calculated: Dawn 05:42 JST | Sunset 18:24 JST | Azimuth 92.4°.</p>
-              <p className="text-emerald-300">&gt; [CONSTRAINTS] Pacing set to Moderate (10-15 km/day). Walking buffers enforced at 45m.</p>
-              <p className="text-emerald-300">&gt; [TRANSIT] Shinkansen Nozomi #23 schedule cross-referenced with arrival gate.</p>
-              <p className="text-emerald-300">&gt; [ALLERGY] Peanut allergy emergency prompt compiled into Japanese kanji cards.</p>
-              <p className="text-emerald-400 font-bold">&gt; [COMPLETE] 12-day autonomous itinerary compiled into IndexedDB (0 errors, 14 waypoints).</p>
+              <p className="text-emerald-400">
+                &gt; [TRIP] {trip?.title ?? "No trip loaded"}
+                {trip ? ` • ${trip.destination}` : ""}
+              </p>
+              <p className="text-emerald-300">
+                &gt; [DAYS] {days.length} day(s) planned
+                {trip?.startDate ? ` from ${trip.startDate}` : ""}
+                {trip?.endDate ? ` to ${trip.endDate}` : ""}.
+              </p>
+              <p className="text-emerald-300">
+                &gt; [ACTIVITIES] {dbActivities?.length ?? 0} saved in{" "}
+                {typeof window !== "undefined" && navigator.onLine
+                  ? "Firestore"
+                  : "offline store"}
+                .
+              </p>
+              <p className="text-emerald-300">
+                &gt; [STORAGE] Trip record and activities are mirrored in IndexedDB for
+                offline reads.
+              </p>
+              <p className="text-amber-300">
+                &gt; [NOTE] No AI synthesis runs on this screen — edits you make here are saved
+                directly.
+              </p>
+              <p className="text-emerald-400 font-bold">
+                &gt; [READY] {mutationError ? `Last action failed: ${mutationError}` : "All changes persisted."}
+              </p>
             </div>
 
             <div className="flex items-center justify-between pt-2">
-              <span className="text-[11px] text-emerald-400/70">Status: Autonomous Execution Optimal</span>
+              <span className="text-[11px] text-emerald-400/70">
+                {mutationError ? "Last action failed" : "Status: changes persisted"}
+              </span>
               <button
                 type="button"
                 onClick={() => setIsHudOpen(false)}

@@ -47,9 +47,7 @@ export default function EmergencyPage() {
 
   const handleTriggerBeacon = () => {
     setIsBeaconActive(!isBeaconActive);
-  };
-
-  const handleSosSlide = () => {
+  };  const handleSosSlide = () => {
     if (!sosArmed) {
       setSosArmed(true);
     } else {
@@ -64,11 +62,13 @@ export default function EmergencyPage() {
         <div className="flex items-center gap-2">
           <AlertOctagon className="size-4 text-red-700 shrink-0" />
           <p className="leading-tight">
-            <strong className="font-bold">Offline Field Safety Mode Active:</strong> Showing verified local emergency protocols and encrypted medical directives. Works 100% without internet.
+            <strong className="font-bold">Offline Mode:</strong> Emergency numbers and your saved
+            contacts are read from this device&apos;s offline store, so they stay visible without
+            internet.
           </p>
         </div>
         <span className="px-2 py-0.5 rounded-full bg-white text-red-900 font-mono text-[10px] font-bold shrink-0 uppercase tracking-wider">
-          Off-Grid Staged
+          Offline Copy
         </span>
       </div>
 
@@ -102,7 +102,7 @@ export default function EmergencyPage() {
               }`}
             >
               <Radio className="size-4" />
-              <span>{isBeaconActive ? "Mesh Beacon Transmitting" : "Broadcast Mesh Beacon"}</span>
+              <span>{isBeaconActive ? "Mesh Beacon: Not Available" : "Broadcast Mesh Beacon"}</span>
             </button>
 
             <button
@@ -116,16 +116,24 @@ export default function EmergencyPage() {
           </div>
         </div>
 
-        {/* Mesh Beacon Pulse Banner */}
+        {/* Mesh Beacon Informational Banner */}
         {isBeaconActive && (
           <div className="p-4 rounded-xl bg-amber-500/20 border border-amber-500/50 text-amber-950 flex items-center justify-between text-xs animate-in fade-in">
             <div className="flex items-center gap-2">
-              <Radio className="size-4 text-amber-800 animate-spin" />
+              <Radio className="size-4 text-amber-800" />
               <span>
-                <strong>LoRa Mesh Beacon Active:</strong> Broadcasting GPS ping (35.0116° N, 135.7681° E) on 915 MHz frequency to nearby TrailMind field nodes.
+                <strong>No mesh radio available:</strong> This app has no LoRa/SAT hardware access
+                and cannot transmit a beacon. Call or text your emergency contacts below, or dial
+                110 / 119 directly.
               </span>
             </div>
-            <span className="font-mono font-bold text-[11px]">Interval: 30s</span>
+            <button
+              type="button"
+              onClick={() => setIsBeaconActive(false)}
+              className="font-mono font-bold text-[11px] underline shrink-0"
+            >
+              Dismiss
+            </button>
           </div>
         )}
 
@@ -145,8 +153,8 @@ export default function EmergencyPage() {
 
               <div className="flex items-center gap-4">
                 <div className="size-16 rounded-2xl bg-red-600 text-white flex flex-col items-center justify-center font-bold">
-                  <span className="text-xl">O+</span>
-                  <span className="text-[10px]">Rh+</span>
+                  <span className="text-xl">—</span>
+                  <span className="text-[10px]">Blood</span>
                 </div>
                 <div>
                   <h3 className="font-heading text-lg font-bold text-primary">
@@ -156,7 +164,7 @@ export default function EmergencyPage() {
                     Blood Type: Not configured
                   </p>
                   <p className="text-xs text-on-surface-variant mt-0.5">
-                    Configure medical directives in Settings → Profile.
+                    Medical directives are not recorded in this app yet.
                   </p>
                 </div>
               </div>
@@ -166,24 +174,16 @@ export default function EmergencyPage() {
                 <span className="text-xs font-semibold text-on-surface">
                   Severe Allergies (Show to Emergency Personnel / Doctors):
                 </span>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <div className="p-3 rounded-xl bg-black text-white flex flex-col gap-1">
-                    <span className="text-[10px] text-amber-300 font-mono">PEANUTS / PEANUT OIL</span>
-                    <span className="font-heading text-lg font-bold">落花生（ピーナッツ）</span>
-                    <span className="text-[11px] text-emerald-200">Rakkasei (Allergy)</span>
-                  </div>
-                  <div className="p-3 rounded-xl bg-black text-white flex flex-col gap-1">
-                    <span className="text-[10px] text-amber-300 font-mono">PENICILLIN</span>
-                    <span className="font-heading text-lg font-bold">ペニシリン</span>
-                    <span className="text-[11px] text-emerald-200">Penishirin (Allergy)</span>
-                  </div>
-                </div>
+                <p className="text-xs text-on-surface-variant">
+                  No allergies recorded. Nothing medical is stored for this account, so do not
+                  assume any allergy information from this screen.
+                </p>
               </div>
             </div>
 
             <div className="text-[11px] font-mono text-on-surface-variant border-t border-border/60 pt-3 flex items-center justify-between">
-              <span>Encrypted on On-Chip Hardware Vault</span>
-              <span className="text-emerald-700 font-bold">ICE Staged</span>
+              <span>Stored in owner-only Firestore vault</span>
+              <span className="text-emerald-700 font-bold">ICE Contacts Below</span>
             </div>
           </div>
 
@@ -202,16 +202,18 @@ export default function EmergencyPage() {
                 Emergency Distress Interlock
               </h3>
               <p className="text-xs text-on-surface-variant leading-relaxed">
-                Requires a two-stage deliberate hardware slide to arm, preventing false satellite alarms while trekking.
+                This two-stage slider is a UI demonstration only — this app has no satellite
+                hardware and sends nothing.
               </p>
             </div>
 
             {sosTriggered ? (
               <div className="p-4 rounded-xl bg-red-600 text-white flex flex-col gap-2 text-center animate-in zoom-in-95">
-                <AlertOctagon className="size-8 mx-auto animate-bounce" />
-                <h4 className="font-heading font-bold text-base">DISTRESS BEACON ARMED (DEMO)</h4>
+                <AlertOctagon className="size-8 mx-auto" />
+                <h4 className="font-heading font-bold text-base">NO SIGNAL WAS SENT</h4>
                 <p className="text-xs text-red-100">
-                  Simulated satellite SOS signal would now be transmitted to Japan Coast Guard & Garmin Iridium dispatch.
+                  Nothing happened: this app cannot reach satellite or emergency dispatch
+                  networks. Call 110 / 119 or your ICE contacts below.
                 </p>
                 <button
                   type="button"
@@ -234,7 +236,7 @@ export default function EmergencyPage() {
                         {sosArmed ? "STAGE 2: CONFIRM ACTIVATION" : "STAGE 1: SLIDE TO ARM"}
                       </span>
                       <span className="text-[11px] text-on-surface-variant">
-                        {sosArmed ? "Click below to confirm distress broadcast" : "Safety interlock engaged"}
+                        {sosArmed ? "Confirm to see the no-hardware notice" : "Safety interlock engaged"}
                       </span>
                     </div>
                   </div>
@@ -316,6 +318,20 @@ export default function EmergencyPage() {
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {contacts.length === 0 && (
+              <div className="md:col-span-3 p-6 rounded-2xl bg-white border border-border text-center">
+                <p className="text-sm font-semibold text-primary">No ICE contacts yet</p>
+                <p className="text-xs text-on-surface-variant mt-1">
+                  Add next-of-kin contacts in Settings → Profile.
+                </p>
+                <Link
+                  href="/settings/profile"
+                  className="mt-3 inline-block px-4 py-2 rounded-lg bg-primary text-white text-xs font-semibold"
+                >
+                  Open Profile Settings
+                </Link>
+              </div>
+            )}
             {contacts.map((contact) => (
               <div
                 key={contact.id}

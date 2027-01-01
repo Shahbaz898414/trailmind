@@ -122,10 +122,11 @@ export default function DocumentDetailsPage({
 
           <button
             type="button"
+            onClick={() => window.print()}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-white hover:bg-surface-container text-xs text-on-surface"
           >
             <Download className="size-3.5" />
-            <span>Export PDF</span>
+            <span>Print / Save as PDF</span>
           </button>
         </div>
       </div>
@@ -151,7 +152,8 @@ export default function DocumentDetailsPage({
                       {doc.issuer}
                     </span>
                     <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-white text-xs font-bold flex items-center gap-1">
-                      <CheckCircle2 className="size-3" /> Offline Verified
+                      <CheckCircle2 className="size-3" />
+                      {dbDoc.offlineAvailable ? "Available Offline" : "Saved to Wallet"}
                     </span>
                   </div>
                   <div className="absolute bottom-4 left-4 right-4 text-white">
@@ -236,17 +238,18 @@ export default function DocumentDetailsPage({
             <div className="bg-white rounded-3xl border border-border shadow-xl p-6 sm:p-8 flex flex-col items-center text-center gap-5">
               <div>
                 <span className="text-xs font-mono uppercase tracking-wider text-secondary font-bold">
-                  OFFLINE AZTEC SCANNER DISPLAY
+                  BARCODE TOKEN DISPLAY
                 </span>
                 <h3 className="font-heading text-xl font-bold text-primary mt-0.5">
-                  Direct Turnstile Inspection
+                  {doc.title}
                 </h3>
                 <p className="text-xs text-on-surface-variant mt-1">
-                  Present this high-contrast digital Aztec barcode directly to the Shinkansen JR Shinkansen gate scanner.
+                  The stored barcode token for this pass. Copy it to share or look up the original
+                  barcode on your issuer&apos;s ticket.
                 </p>
               </div>
 
-              {/* Simulated High-Contrast Aztec / QR Code */}
+              {/* Barcode token placeholder (no third-party barcode encoder is bundled) */}
               <div className="size-60 bg-white p-4 rounded-2xl border-4 border-black flex flex-col items-center justify-center shadow-lg relative group">
                 <QrCode className="size-full text-black" strokeWidth={1.5} />
                 <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity bg-black/80 rounded-xl text-white text-xs font-mono p-4">
@@ -260,8 +263,8 @@ export default function DocumentDetailsPage({
                   <span className="font-bold text-primary">{doc.barcodeType}</span>
                 </div>
                 <div className="flex justify-between p-2 rounded bg-surface-container-low">
-                  <span className="text-on-surface-variant">Security Enclave:</span>
-                  <span className="font-bold text-emerald-700">AES-256 Validated</span>
+                  <span className="text-on-surface-variant">Access:</span>
+                  <span className="font-bold text-emerald-700">Owner-only rules</span>
                 </div>
               </div>
 
@@ -283,7 +286,8 @@ export default function DocumentDetailsPage({
         <div className="fixed inset-0 z-50 bg-white flex flex-col items-center justify-between p-6 sm:p-12 animate-in fade-in duration-150">
           <div className="w-full flex items-center justify-between">
             <span className="font-mono text-xs font-bold uppercase tracking-widest text-primary">
-              JR SHINKANSEN NOZOMI #23 • CAR 7 SEAT 14-E
+              {doc.title}
+              {doc.seatOrRoom ? ` • ${doc.seatOrRoom}` : ""}
             </span>
             <button
               type="button"
@@ -302,7 +306,7 @@ export default function DocumentDetailsPage({
               {doc.barcodeValue}
             </span>
             <p className="text-xs text-on-surface-variant">
-              Hold screen 5cm above the turnstile optical glass.
+              Hold screen near the scanner (flash mode keeps the screen at full brightness).
             </p>
           </div>
 

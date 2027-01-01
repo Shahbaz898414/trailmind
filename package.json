@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test tests/*.test.ts"
+    "test": "node --import ./tests/_register.mjs --test tests/*.test.ts",
+    "test:emulators": "firebase emulators:exec --only auth,firestore,storage --project demo-trailmind \"node --import ./tests/_register.mjs --test --test-concurrency=1 --test-force-exit tests/emulator/*.test.ts\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
@@ -28,12 +29,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^6.0.0",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
+    "fake-indexeddb": "^6.2.9",
+    "firebase-tools": "^16.0.1",
     "tailwindcss": "4.3.3",
     "typescript": "^5"
   }

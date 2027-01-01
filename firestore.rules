@@ -111,10 +111,14 @@ service cloud.firestore {
         && optTimestamp(d.updatedAt);
     }
 
-    // Every trip update must advance the conflict-detection counter by one.
+    // Every trip update must advance the conflict-detection counter by
+    // exactly one. Requiring the +1 unconditionally (rather than only when
+    // `version` changed) closes a bypass: an update that left `version`
+    // untouched would otherwise succeed without moving the counter, letting
+    // stale writers overwrite newer data undetected. Both app writers
+    // (trips service + sync engine) always send `increment(1)`.
     function tripVersionAdvanced() {
-      return !('version' in request.resource.data.diff(resource.data).affectedKeys())
-        || request.resource.data.version == resource.data.version + 1;
+      return request.resource.data.version == resource.data.version + 1;
     }
 
     // ---------------------------------------------------------------- activities
@@ -161,7 +165,11 @@ service cloud.firestore {
     }
 
     // ---------------------------------------------------------------- documents
-    function validDocument(d) {
+    // `uid` is passed in explicitly: this function is defined BEFORE the
+    // `match /users/{uid}` block, so the match variable is not in scope at
+    // the definition site and would evaluate to null (string concatenation
+    // with it then errors) when this function runs.
+    function validDocument(d, uid) {
       return d.category in ['Transport', 'Lodging', 'Pass / Visa', 'Insurance', 'Permit']
         && requiredStr(d.title, 200)
         && str(d.referenceCode, 100)
@@ -173,7 +181,7 @@ service cloud.firestore {
         && optStr(d.arrivalTime, 50)
         && optStr(d.departureStation, 100)
         && optStr(d.arrivalStation, 100)
-        && d.encryptionStatus in ['AES-256 Encrypted (On-Device)', 'Hardware Key Bound']
+        && d.encryptionStatus in ['Encrypted in transit & at rest', 'Owner-only access']
         && d.barcodeType in ['Aztec Code', 'QR-Code', 'PDF417']
         && str(d.barcodeValue, 500)
         && d.status in ['active', 'archived', 'upcoming']
@@ -187,9 +195,12 @@ service cloud.firestore {
               || (d.sizeBytes is int && d.sizeBytes >= 0 && d.sizeBytes <= 10485760))
         && optStr(d.storagePath, 1024)
         // File bytes never live in Firestore; the path must point inside this
-        // user's own Storage folder when it is present.
+        // user's own Storage folder when it is present. A ternary (not ||)
+        // guards the method call: rules evaluation errors on matches(null)
+        // instead of short-circuiting, which denied every path-less document.
         && (d.storagePath == null
-              || d.storagePath.matches('^users/' + uid + '/documents/[^/]+/[^/]+$'))
+              ? true
+              : d.storagePath.matches('^users/' + uid + '/documents/[^/]+/[^/]+$'))
         && d.offlineAvailable is bool
         && optTimestamp(d.createdAt)
         && optTimestamp(d.updatedAt);
@@ -299,7 +310,7 @@ service cloud.firestore {
       match /documents/{documentId} {
         allow read, delete: if owner(uid);
         allow create, update: if owner(uid)
-          && validDocument(request.resource.data);
+          && validDocument(request.resource.data, uid);
       }
 
       // --------------------------------------------------- emergency contacts

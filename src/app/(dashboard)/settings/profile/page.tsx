@@ -58,18 +58,24 @@ export default function ProfileSettingsPage() {
   const displayName = dbProfile?.displayName || user?.displayName || user?.email || "Traveler";
 
   const [showQrModal, setShowQrModal] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [autoSosThreshold, setAutoSosThreshold] = useState("12h");
-  const [sarBroadcastActive, setSarBroadcastActive] = useState(true);
 
-  const handleSave = () => {
-    setSaveSuccess(true);
-    if (uid) {
-      void updateUserProfile(uid, {
-        displayName,
-      }).catch((err) => console.warn("[TrailMind] updateUserProfile failed:", err));
+  const handleSave = async () => {
+    if (!uid || saveState === "saving") return;
+    setSaveState("saving");
+    setSaveError(null);
+    try {
+      await updateUserProfile(uid, { displayName });
+      setSaveState("saved");
+      setTimeout(() => setSaveState((s) => (s === "saved" ? "idle" : s)), 3000);
+    } catch (err) {
+      setSaveState("error");
+      setSaveError(
+        err instanceof Error ? err.message : "Could not save your profile."
+      );
     }
-    setTimeout(() => setSaveSuccess(false), 3000);
   };
 
   return (
@@ -97,12 +103,12 @@ export default function ProfileSettingsPage() {
                 </h1>
                 <span className="px-2.5 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold uppercase tracking-wider flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-700 animate-pulse" />
-                  Enclave Active
+                  {uid ? "Signed In" : "Not Signed In"}
                 </span>
               </div>
               <p className="text-sm text-on-surface-variant max-w-3xl">
-                Cryptographic identity, emergency responder telemetry tags, medical
-                directives, and automated embassy SAR dispatch protocols.
+                Your account profile, medical directives, and emergency contacts. Contacts are
+                stored in your owner-only Firestore vault and mirrored to this device.
               </p>
             </div>
 
@@ -119,19 +125,30 @@ export default function ProfileSettingsPage() {
                 className="px-5 py-2 rounded-lg bg-primary text-white text-sm font-semibold shadow-sm hover:bg-primary-container active:scale-[0.99] transition-all flex items-center gap-2"
               >
                 <ShieldCheck className="w-4 h-4" />
-                <span>{saveSuccess ? "Saved to Enclave!" : "Save Directives"}</span>
+                <span>
+                  {saveState === "saving"
+                    ? "Saving…"
+                    : saveState === "saved"
+                    ? "Saved"
+                    : saveState === "error"
+                    ? "Retry Save"
+                    : "Save Profile"}
+                </span>
               </button>
             </div>
           </div>
 
-          {/* Success Notification Banner */}
-          {saveSuccess && (
+          {/* Status Notification Banner */}
+          {saveState === "saved" && (
             <div className="p-3 bg-secondary-fixed/50 border border-primary/20 rounded-xl flex items-center gap-3 text-primary text-sm font-medium animate-in fade-in slide-in-from-top duration-200">
               <CheckCircle2 className="w-4 h-4 text-primary shrink-0" />
-              <span>
-                Directives successfully cryptographically resigned and synced to Secure
-                Enclave key store.
-              </span>
+              <span>Profile saved to your account.</span>
+            </div>
+          )}
+          {saveState === "error" && (
+            <div className="p-3 bg-red-50 border border-red-200 rounded-xl flex items-center gap-3 text-red-800 text-sm font-medium">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+              <span>{saveError ?? "Could not save your profile."}</span>
             </div>
           )}
 
@@ -150,19 +167,25 @@ export default function ProfileSettingsPage() {
                     </h2>
                   </div>
                   <span className="text-xs text-on-surface-variant font-mono tracking-wider uppercase">
-                    FIPS 140-3 L3 Sealed
+                    {user?.emailVerified ? "Email Verified" : "Account Secured"}
                   </span>
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-start gap-6">
                   <div className="relative shrink-0">
                     <div className="w-24 h-24 rounded-2xl overflow-hidden shadow-sm bg-surface-container relative">
-                      <Image
-                        src="/images/stitch/profile-kenji-takahashi.jpg"
-                        alt={displayName}
-                        fill
-                        className="object-cover"
-                      />
+                      {user?.photoURL ? (
+                        <Image
+                          src={user.photoURL}
+                          alt={displayName}
+                          fill
+                          className="object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center bg-primary-fixed text-primary font-heading text-2xl font-bold">
+                          {displayName.charAt(0).toUpperCase()}
+                        </div>
+                      )}
                     </div>
                     <span className="absolute -bottom-2 -right-2 px-2 py-0.5 rounded-full bg-primary text-white text-[10px] font-bold tracking-wide uppercase flex items-center gap-1 shadow-sm">
                       Lead
@@ -184,35 +207,34 @@ export default function ProfileSettingsPage() {
 
                     <div className="space-y-1">
                       <label className="text-xs text-on-surface-variant uppercase font-medium">
-                        Satellite Call Sign & Node
+                        Satellite Call Sign &amp; Node
                       </label>
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-mono font-bold text-primary bg-surface-container px-2 py-0.5 rounded">
-                          TM-ECHO-99
+                          Not configured
                         </span>
-                        <Radio className="w-3.5 h-3.5 text-emerald-700 animate-pulse" />
                       </div>
                       <div className="text-xs text-on-surface-variant">
-                        Garmin inReach ID: #98421-ECHO
+                        No satellite messenger linked
                       </div>
                     </div>
 
                     <div className="space-y-1">
                       <label className="text-xs text-on-surface-variant uppercase font-medium">
-                        DID Cryptographic Hash
+                        Account ID
                       </label>
                       <div className="text-xs font-mono text-on-surface bg-surface-container-low px-2 py-1 rounded truncate">
-                        did:key:z6MkqBfF2e89R8h9PqZ3wJvXvK1Y
+                        {uid ?? "Not signed in"}
                       </div>
                     </div>
 
                     <div className="space-y-1">
                       <label className="text-xs text-on-surface-variant uppercase font-medium">
-                        Emergency Dispatch Tier
+                        Emergency Dispatch
                       </label>
                       <div className="text-xs font-semibold text-primary flex items-center gap-1.5">
                         <ShieldAlert className="w-3.5 h-3.5 text-amber-600" />
-                        Priority 1 Alpine SAR Dispatch
+                        Not configured
                       </div>
                     </div>
                   </div>
@@ -229,7 +251,7 @@ export default function ProfileSettingsPage() {
                     </h3>
                   </div>
                   <span className="text-xs text-rose-600 font-bold uppercase tracking-wider bg-rose-50 px-2 py-0.5 rounded-full">
-                    Physician Certified
+                    Self-Reported
                   </span>
                 </div>
 
@@ -242,7 +264,7 @@ export default function ProfileSettingsPage() {
                       Not configured
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      Universal receiver compatibility
+                      Not shared with anyone
                     </p>
                   </div>
 
@@ -254,7 +276,7 @@ export default function ProfileSettingsPage() {
                       None recorded
                     </div>
                     <p className="text-[11px] text-rose-700">
-                      Anaphylaxis protocol / carry EpiPen
+                      Not shared with anyone until you add it
                     </p>
                   </div>
 
@@ -263,10 +285,10 @@ export default function ProfileSettingsPage() {
                       Medical Conditions
                     </span>
                     <div className="text-sm font-semibold text-on-surface">
-                      Mild Asthmatic / Exercise-Induced
+                      Not recorded
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      Alpine altitude tolerant up to 4,200m
+                      Add in a note to your emergency contacts
                     </p>
                   </div>
 
@@ -275,10 +297,10 @@ export default function ProfileSettingsPage() {
                       <Pill className="w-3 h-3 text-primary" /> Daily Medications
                     </span>
                     <div className="text-sm font-semibold text-on-surface">
-                      Salbutamol Inhaler (PRN), Cetirizine 10mg
+                      Not recorded
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      Staged in top brain pack compartment
+                      Not shared with anyone until you add it
                     </p>
                   </div>
 
@@ -286,11 +308,11 @@ export default function ProfileSettingsPage() {
                     <span className="text-xs text-on-surface-variant uppercase font-medium">
                       Organ Donor
                     </span>
-                    <div className="text-sm font-semibold text-emerald-800 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" /> Active Card
+                    <div className="text-sm font-semibold text-on-surface">
+                      Not recorded
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      International donor registry verified
+                      Not verified by any registry
                     </p>
                   </div>
 
@@ -298,11 +320,11 @@ export default function ProfileSettingsPage() {
                     <span className="text-xs text-on-surface-variant uppercase font-medium">
                       DNR / Resuscitation
                     </span>
-                    <div className="text-sm font-semibold text-primary">
-                      Resuscitate Full Protocol
+                    <div className="text-sm font-semibold text-on-surface">
+                      Not recorded
                     </div>
                     <p className="text-[11px] text-on-surface-variant">
-                      Defibrillation and advanced airway authorized
+                      Defaults to no directive on file
                     </p>
                   </div>
                 </div>
@@ -401,7 +423,8 @@ export default function ProfileSettingsPage() {
                       ))}
                     </div>
                     <p className="text-[11px] text-on-surface-variant mt-1.5">
-                      Triggers Iridium satellite heartbeat ping to emergency dispatch roster.
+                      Not configured — no satellite messenger or dispatch integration is linked
+                      to this account.
                     </p>
                   </div>
 
@@ -410,7 +433,7 @@ export default function ProfileSettingsPage() {
                       Coordinate Projection Encoding
                     </label>
                     <div className="p-2.5 rounded-lg bg-surface-container-low font-mono text-xs flex justify-between items-center text-primary font-bold">
-                      <span>WGS84 + MGRS 10-Figure</span>
+                      <span>WGS84</span>
                       <FileCheck className="w-4 h-4 text-emerald-700" />
                     </div>
                   </div>
@@ -421,21 +444,15 @@ export default function ProfileSettingsPage() {
                         Alpine SAR Direct Broadcast
                       </div>
                       <div className="text-[11px] text-on-surface-variant">
-                        Auto-share telemetry with 110/119 JCG
+                        Not configured — requires a linked satellite messenger
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSarBroadcastActive(!sarBroadcastActive)}
-                      className={`w-11 h-6 rounded-full transition-colors relative p-0.5 ${
-                        sarBroadcastActive ? "bg-primary" : "bg-outline-variant"
-                      }`}
+                      disabled
+                      className="w-11 h-6 rounded-full bg-outline-variant relative p-0.5 opacity-60 cursor-not-allowed"
                     >
-                      <span
-                        className={`block w-5 h-5 rounded-full bg-white transition-transform ${
-                          sarBroadcastActive ? "translate-x-5" : "translate-x-0"
-                        }`}
-                      />
+                      <span className="block w-5 h-5 rounded-full bg-white translate-x-0" />
                     </button>
                   </div>
                 </div>
@@ -456,15 +473,15 @@ export default function ProfileSettingsPage() {
                       <Usb className="w-4 h-4 text-primary" />
                       <div>
                         <div className="text-xs font-bold text-on-surface">
-                          YubiKey 5C NFC
+                          Hardware Security Key
                         </div>
                         <div className="text-[10px] text-on-surface-variant font-mono">
-                          FIDO2 Hardware Token
+                          FIDO2 / passkey
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
-                      Paired
+                    <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[11px] font-bold">
+                      Not configured
                     </span>
                   </div>
 
@@ -473,29 +490,28 @@ export default function ProfileSettingsPage() {
                       <Fingerprint className="w-4 h-4 text-primary" />
                       <div>
                         <div className="text-xs font-bold text-on-surface">
-                          Biometric Decryption
+                          Passkey Sign-In
                         </div>
                         <div className="text-[10px] text-on-surface-variant font-mono">
-                          TouchID Secure Enclave Decrypt
+                          Device biometric / screen lock
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">
-                      Active
+                    <span className="px-2 py-0.5 rounded-full bg-surface-container-high text-on-surface-variant text-[11px] font-bold">
+                      Not configured
                     </span>
                   </div>
                 </div>
 
                 {/* Duress Distress PIN Notice */}
                 <div className="p-3.5 rounded-xl bg-surface-container-high/60 space-y-1.5 border border-outline-variant/30">
-                  <div className="flex items-center gap-1.5 text-error text-xs font-bold uppercase">
-                    <Flame className="w-3.5 h-3.5 text-rose-600" />
-                    Duress Distress PIN Configured
+                  <div className="flex items-center gap-1.5 text-on-surface-variant text-xs font-bold uppercase">
+                    <Flame className="w-3.5 h-3.5" />
+                    Duress Distress PIN — Not configured
                   </div>
                   <p className="text-[11px] text-on-surface-variant leading-relaxed">
-                    Entering designated alternate 4-digit Duress PIN instantly purges local
-                    sensitive credentials while silently transmitting a panic beacon to
-                    Wakayama SAR dispatch.
+                    No duress PIN or panic-beacon feature exists in this app. In an emergency,
+                    contact local rescue services directly.
                   </p>
                 </div>
               </div>
@@ -547,24 +563,20 @@ export default function ProfileSettingsPage() {
                 <rect x="74" y="68" width="16" height="22" />
               </svg>
               <span className="font-mono text-[10px] text-on-surface-variant mt-2 text-center">
-                CRYPTO-SIGN: 0x9AF4...881C
+                Placeholder pattern — not a scannable code
               </span>
             </div>
 
             <p className="text-xs text-on-surface-variant text-center leading-relaxed">
-              Scan provides authenticated wilderness medical passport, blood group, &
-              satellite relay dispatch IDs without unlocking device.
+              A real scannable emergency QR card needs a QR encoder, which this app does not
+              bundle yet. Until then, share your emergency contacts from this page directly.
             </p>
 
             <button
-              onClick={() => {
-                alert("Lockscreen QR Flashcard downloaded successfully.");
-                setShowQrModal(false);
-              }}
+              onClick={() => setShowQrModal(false)}
               className="w-full py-2.5 rounded-lg bg-primary text-white text-xs font-semibold hover:bg-primary-container transition-colors flex items-center justify-center gap-2"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export to Lockscreen Wallpaper</span>
+              <span>Close</span>
             </button>
           </div>
         </div>

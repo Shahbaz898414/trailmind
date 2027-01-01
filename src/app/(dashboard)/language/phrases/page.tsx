@@ -59,8 +59,16 @@ export default function SavedPhrasesAudioStudioPage() {
   const currentPhrase = phrases[activeIdx] || phrases[0];
 
   const handlePlayVoice = () => {
+    const speech = currentPhrase?.japaneseKanji;
+    if (!speech || typeof window === "undefined" || !("speechSynthesis" in window)) return;
     setIsPlaying(true);
-    setTimeout(() => setIsPlaying(false), 2000);
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(speech);
+    utterance.lang = "ja-JP";
+    utterance.onend = () => setIsPlaying(false);
+    utterance.onerror = () => setIsPlaying(false);
+    window.speechSynthesis.speak(utterance);
+    setTimeout(() => setIsPlaying(false), 3000);
   };
 
   if (loading) {
@@ -106,7 +114,7 @@ export default function SavedPhrasesAudioStudioPage() {
           <div className="flex items-center gap-2">
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-secondary-fixed text-on-secondary-fixed text-xs font-semibold shadow-sm">
               <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>100% Offline Ready • 140/140 Audio Clips</span>
+              <span>{phrases.length} saved phrase{phrases.length === 1 ? "" : "s"} • browser voice (ja-JP)</span>
             </span>
           </div>
         </div>
@@ -118,7 +126,8 @@ export default function SavedPhrasesAudioStudioPage() {
               Saved Phrases & Field Audio Studio
             </h1>
             <p className="text-sm text-on-surface-variant max-w-3xl mt-1 leading-relaxed">
-              Autonomous zero-latency neural phrasebook with on-device TTS audio, phonetic Furigana overlays, and large-print emergency flashcards.
+              Offline phrasebook cards with phonetic Furigana overlays, large-print emergency
+              flashcards, and browser text-to-speech playback.
             </p>
           </div>
 
@@ -150,7 +159,7 @@ export default function SavedPhrasesAudioStudioPage() {
               }`}
             >
               <Volume2 className="size-4" />
-              <span>{isPlaying ? "Kokoro-TTS Playing..." : "Speak Phrase (Neural)"}</span>
+              <span>{isPlaying ? "Playing…" : "Speak Phrase (ja-JP)"}</span>
             </button>
           </div>
 
@@ -226,7 +235,7 @@ export default function SavedPhrasesAudioStudioPage() {
 
                 <div className="flex items-center justify-between pt-2 border-t border-border/60 text-xs">
                   <span className="text-[11px] font-mono text-emerald-800 font-semibold flex items-center gap-1">
-                    <CheckCircle2 className="size-3 text-emerald-600" /> Offline TTS Ready
+                    <CheckCircle2 className="size-3 text-emerald-600" /> {p.isSavedForOfflineFlashcard ? "Offline flashcard" : "Saved card"}
                   </span>
                   <span className="text-xs font-bold text-primary">Select Card</span>
                 </div>

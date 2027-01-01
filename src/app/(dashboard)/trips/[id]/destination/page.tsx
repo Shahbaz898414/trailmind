@@ -84,29 +84,30 @@ export default function DestinationDeepDivePage({
               </Link>
               <span>/</span>
               <Link href={`/trips/${trip.id}`} className="hover:text-white transition-colors">
-                {trip.region}
+                {trip.region || trip.destination}
               </Link>
               <span>/</span>
-              <span className="text-white font-bold">Field Dossier #JP-KYO-04</span>
+              <span className="text-white font-bold">Destination Dossier</span>
             </nav>
 
             <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
               <div className="max-w-3xl flex flex-col gap-2">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="px-2.5 py-0.5 rounded-full bg-tertiary-fixed text-on-tertiary-fixed text-xs font-bold uppercase tracking-wider font-mono">
-                    Field Dossier #JP-KYO-04
+                    {trip.country || trip.destination}
                   </span>
                   <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-white/10 text-emerald-200 text-xs backdrop-blur-md">
                     <span className="size-2 rounded-full bg-emerald-400 animate-pulse" />
-                    Synchronized 4m ago
+                    Updated {trip.updatedAt.slice(0, 10)}
                   </span>
                 </div>
 
                 <h1 className="font-heading text-3xl sm:text-4xl font-bold tracking-tight text-white mt-1">
-                  Kyoto & Higashiyama Backcountry
+                  {trip.title}
                 </h1>
                 <p className="text-sm text-emerald-100/90 leading-relaxed max-w-2xl">
-                  A cultural and topographic analysis of the historic basin, sub-alpine cedar ridge trails, and preserved geisha quarters.
+                  {trip.summary ||
+                    `${trip.destination}${trip.region ? ` (${trip.region})` : ""} — ${trip.durationDays}-day trip, ${trip.startDate} to ${trip.endDate}.`}
                 </p>
               </div>
 
@@ -116,35 +117,45 @@ export default function DestinationDeepDivePage({
                   className="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-md border border-white/20 transition-all flex items-center gap-2"
                 >
                   <Download className="size-4" />
-                  <span>Download 612 MB Pack</span>
+                  <span>
+                    {trip.offlineSizeMb > 0
+                      ? `Offline pack ${trip.offlineSizeMb} MB`
+                      : "Offline packs"}
+                  </span>
                 </Link>
                 <Link
                   href={`/trips/${trip.id}/itinerary`}
                   className="px-5 py-2.5 rounded-xl bg-secondary-fixed text-primary text-xs font-bold transition-all hover:bg-white flex items-center gap-2"
                 >
-                  <span>12-Day Route</span>
+                  <span>{trip.durationDays}-Day Route</span>
                   <ArrowRight className="size-4" />
                 </Link>
               </div>
             </div>
 
-            {/* Tactical Coordinates Grid */}
+            {/* Trip Facts Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-white/15 text-xs text-emerald-100 font-mono">
               <div>
-                <span className="text-[10px] uppercase text-emerald-200/60 block">Center Coordinates</span>
-                <span className="font-bold text-white">35.0116° N, 135.7681° E</span>
+                <span className="text-[10px] uppercase text-emerald-200/60 block">Dates</span>
+                <span className="font-bold text-white">
+                  {trip.startDate} → {trip.endDate}
+                </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-emerald-200/60 block">Elevation Envelope</span>
-                <span className="font-bold text-white">42m – 848m (Mt. Hiei)</span>
+                <span className="text-[10px] uppercase text-emerald-200/60 block">Average Elevation</span>
+                <span className="font-bold text-white">
+                  {trip.averageElevation || "Not recorded"}
+                </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-emerald-200/60 block">DEM Contours</span>
-                <span className="font-bold text-emerald-300">10m Interval Active</span>
+                <span className="text-[10px] uppercase text-emerald-200/60 block">Terrain</span>
+                <span className="font-bold text-emerald-300">
+                  {trip.terrainType || "Not recorded"}
+                </span>
               </div>
               <div>
-                <span className="text-[10px] uppercase text-emerald-200/60 block">Solar Daylight</span>
-                <span className="font-bold text-amber-300">12h 34m Window</span>
+                <span className="text-[10px] uppercase text-emerald-200/60 block">Travelers</span>
+                <span className="font-bold text-amber-300">{trip.travelers}</span>
               </div>
             </div>
           </div>
@@ -154,7 +165,15 @@ export default function DestinationDeepDivePage({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
           {/* Main Column: District Dossiers */}
           <div className="lg:col-span-8 flex flex-col gap-6">
-            <h2 className="font-heading text-xl font-bold text-primary">Topographic & District Dossiers</h2>
+            <div className="flex flex-col gap-1">
+              <h2 className="font-heading text-xl font-bold text-primary">
+                Kyoto Field Guide (Editorial Reference)
+              </h2>
+              <p className="text-xs text-on-surface-variant">
+                Curated Kyoto-specific notes from the TrailMind editorial catalog — not derived
+                from your trip data.
+              </p>
+            </div>
 
             <div className="flex flex-col gap-4">
               {/* Higashiyama Ridge */}
@@ -217,7 +236,7 @@ export default function DestinationDeepDivePage({
             <div className="p-6 rounded-2xl bg-white border border-border shadow-sm flex flex-col gap-4">
               <div className="flex items-center gap-2 text-primary font-bold text-base">
                 <BookOpen className="size-5" />
-                <span>Field Etiquette Directives</span>
+                <span>Kyoto Etiquette Notes (editorial)</span>
               </div>
 
               <div className="space-y-3 text-xs text-on-surface-variant">
@@ -251,7 +270,7 @@ export default function DestinationDeepDivePage({
             <div className="p-6 rounded-2xl bg-surface-container-low border border-border flex flex-col gap-3">
               <div className="flex items-center gap-2 text-amber-800 font-bold text-sm">
                 <Sun className="size-4" />
-                <span>Solar Ephemeris Calculator</span>
+                <span>Solar Timing (Kyoto, editorial)</span>
               </div>
               <div className="space-y-2 text-xs font-mono">
                 <div className="flex justify-between">
@@ -268,7 +287,7 @@ export default function DestinationDeepDivePage({
                 </div>
                 <div className="flex justify-between">
                   <span className="text-on-surface-variant">Sunset Horizon:</span>
-                  <span className="font-bold text-primary">18:24 PM</span>
+                  <span className="font-bold text-primary">18:24</span>
                 </div>
               </div>
             </div>

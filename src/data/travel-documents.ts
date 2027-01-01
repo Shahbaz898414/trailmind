@@ -11,7 +11,7 @@ export interface TravelDocumentItem {
   arrivalTime?: string;
   departureStation?: string;
   arrivalStation?: string;
-  encryptionStatus: "AES-256 Encrypted (On-Device)" | "Hardware Key Bound";
+  encryptionStatus: "Encrypted in transit & at rest" | "Owner-only access";
   barcodeType: "Aztec Code" | "QR-Code" | "PDF417";
   barcodeValue: string;
   status: "active" | "archived" | "upcoming";
@@ -34,7 +34,7 @@ export const travelDocumentsList: TravelDocumentItem[] = [
     departureStation: "Kyoto (Track 12)",
     arrivalStation: "Tokyo (Track 14)",
     seatOrRoom: "Car 7 • Seat 14-E (Window / Mt. Fuji View)",
-    encryptionStatus: "AES-256 Encrypted (On-Device)",
+    encryptionStatus: "Encrypted in transit & at rest",
     barcodeType: "Aztec Code",
     barcodeValue: "JR700S-NZ23-KYT-TYO-14E-20260408-VALID",
     status: "active",
@@ -61,7 +61,7 @@ export const travelDocumentsList: TravelDocumentItem[] = [
     arrivalTime: "Check-out 11:00",
     departureStation: "Ishibei-koji Alley",
     arrivalStation: "Kyoto Higashiyama",
-    encryptionStatus: "Hardware Key Bound",
+    encryptionStatus: "Owner-only access",
     barcodeType: "QR-Code",
     barcodeValue: "KYT-MOTONAGA-2026-CONFIRMED-0x981",
     status: "active",
@@ -82,7 +82,7 @@ export const travelDocumentsList: TravelDocumentItem[] = [
     issuer: "AXA Global Wilderness Assist",
     carrierOrHotel: "Global Rescue Network",
     validDates: "20 MAR – 30 APR 2026",
-    encryptionStatus: "AES-256 Encrypted (On-Device)",
+    encryptionStatus: "Encrypted in transit & at rest",
     barcodeType: "PDF417",
     barcodeValue: "AXA-EXP-MED-99482-JP-HELICOPTER-EVAC-INCL",
     status: "active",
@@ -102,7 +102,7 @@ export const travelDocumentsList: TravelDocumentItem[] = [
     issuer: "Japan Railways Group",
     carrierOrHotel: "JR Nationwide",
     validDates: "01 APR – 07 APR 2026",
-    encryptionStatus: "Hardware Key Bound",
+    encryptionStatus: "Owner-only access",
     barcodeType: "Aztec Code",
     barcodeValue: "JRPASS-GREEN-7D-VALID-004812",
     status: "upcoming",
